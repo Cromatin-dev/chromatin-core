@@ -1,0 +1,31 @@
+[package]
+name = "chromatin-kafka-demux"
+version = "5.1.6"
+edition = "2021"
+authors = ["Product Owner & High-Load Architect"]
+
+[lib]
+name = "chromatin_kafka_demux"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+chromatin-lhc = { path = "../chromatin-monorepo/chromatin-lhc", default-features = false, features = ["kafka", "std"] }
+
+
+[[bench]]
+name = "demux_bench"
+harness = false
+
+[dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
+
+# Standalone compilation profile overrides the global workspace abort directive.
+# Re-hydrates the landing pads metadata specifically for the foreign C-FFI ABI border
+# and enables Thin LTO to inline pure SIMD math into the batch router.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+debug = false
+strip = true

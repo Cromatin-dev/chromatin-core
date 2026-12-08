@@ -1,0 +1,23 @@
+[package]
+name = "chromatin-smart-ingest"
+version = "5.1.6"
+edition = "2021"
+authors = ["Product Owner & AI Architect"]
+
+[lib]
+name = "chromatin_smart_ingest"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Points strictly to the canonical monorepo hub directory tree with "std" enabled for Runtime AVX2 Dispatch
+chromatin-lhc = { path = "../chromatin-monorepo/chromatin-lhc", features = ["rag", "std"] }
+
+# Standalone compilation profile overrides the global workspace abort directive.
+# Re-hydrates the landing pads metadata specifically for the foreign C-FFI ABI border.
+[profile.release]
+opt-level = 3
+lto = "thin"          # Enables thin LTO to inline pure math code into unwind lanes
+codegen-units = 1
+panic = "unwind"      # Fully revives catch_unwind functionality for python/go safety
+debug = false
+strip = true

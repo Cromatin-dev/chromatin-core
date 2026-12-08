@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["archive", "target", ".git", ".venv"]
+pythonpath = ["tests"]
+
+[tool.pyright]
+extraPaths = ["tests"]

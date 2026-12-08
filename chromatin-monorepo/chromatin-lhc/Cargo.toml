@@ -1,0 +1,28 @@
+[package]
+name = "chromatin-lhc"
+version = "5.1.6"
+edition = "2021"
+authors = ["Product Owner & Enterprise Lead Architect"]
+
+[lib]
+name = "chromatin_lhc"
+crate-type = ["rlib"]
+
+[features]
+default = ["rag"]
+std = []
+rag = []
+kafka = []
+
+# ✨ HARDENED FIX: Dev-dependencies are compiled strictly during testing context.
+# Keeps the production static lib target 100% core-compatible and no_std ready.
+[dev-dependencies]
+criterion = "0.5"
+rayon = "1.10"
+
+[[bench]]
+name = "lhc_bench"
+harness = false
+
+[dependencies]
+# True zero external dependencies. Core-compatible. #[no_std] ready when "std" feature is disabled.

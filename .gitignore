@@ -1,0 +1,16 @@
+**/target/
+**/*.so
+**/*.rlib
+datasets/
+__pycache__/
+*.pyc
+.DS_Store
+.vscode/
+*.dylib
+*.dll
+.pytest_cache/
+.venv/
+venv/
+reports/*.log
+scripts/chromatin_backup.sh
+

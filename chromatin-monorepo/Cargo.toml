@@ -1,0 +1,23 @@
+[workspace]
+
+# 🚨 ARCHITECTURAL COMPLIANCE INVARIANT (DO NOT MODIFY):
+# EXCLUDE "chromatin-smart-ingest" AND "chromatin-kafka-demux" FROM THE MEMBERS ARRAY!
+# 
+# 1. These Spoke adapters function as decoupled Independent Root Manifests.
+# 2. Isolation guarantees that 'cargo build' under Spoke paths enforces standalone 
+#    profile overrides (panic = "unwind") to hydrate landing pads for C-FFI safety.
+# 3. Code-base topology treats "chromatin-lhc" as an in-tree dependency during Spoke 
+#    compilation, enabling thin LTO to inline pure math into foreign ABI boundaries.
+
+members = [
+    "chromatin-lhc",
+]
+resolver = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort" # Guarantees absolute register vectorization for the raw lhc math library
+debug = false
+strip = true
