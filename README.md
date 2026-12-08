@@ -17,7 +17,7 @@ Engineered as a FinOps primitive, Chromatin Core helps eliminate wasted CPU cycl
 ---
 ## 📑 Table of Contents
 * [How It Works in Memory](#-how-it-works-in-memory)
-* [Why Chromatin Core?](#-why-chromatin-core-engineering--finops-impact)
+- [Why Chromatin Core?](#why-chromatin-core-engineering--finops-impact)
 * [Hub & Spoke Architecture](#%EF%B8%8F-hub--spoke-architecture)
 * [Verified Performance Benchmarks](#-verified-performance-benchmarks)
 * [Quick Start](#-quick-start)
@@ -394,12 +394,12 @@ In `chromatin-lhc/src/lut.rs`, the 4 KB (`1025 × f32`) reciprocal lookup table 
 
 **Chromatin Core** is licensed under the **Business Source License 1.1 (BSL 1.1)** — see [LICENSE.md](LICENSE.md) for full terms.
 
-* **Licensor:** [@cromatin-dev](https://github.com)
+* **Licensor:** [@cromatin-dev](https://github.com/Cromatin-dev)
 * **Commercial Licensing & Inquiries:** For commercial licensing, enterprise integration, or partnership inquiries, contact the Licensor at [cromatin-dev@proton.me](mailto:cromatin-dev@proton.me).
 * **Additional Use Grant (Free Production Use):** You may freely use, modify, and deploy Chromatin Core in internal production environments of any scale, as well as for academic research and evaluation.
 * **Commercial Restriction:** Offering Chromatin Core (or a derivative) as a hosted commercial Managed Service, SaaS/PaaS data ingestion API, or embedding it into commercial database/streaming infrastructure products requires a separate commercial license from the Licensor.
 * **Open-Source Conversion:** On **December 1, 2030** (`Change Date: 2030-12-01`), the codebase automatically converts to **Apache License 2.0**.
 
 ---
-Copyright © 2026 [@cromatin-dev](https://github.com). All rights reserved.
+Copyright © 2026 [@cromatin-dev](https://github.com/Cromatin-dev). All rights reserved.
 
