@@ -11,6 +11,3 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
-reports/*.log
-scripts/chromatin_backup.sh
-

@@ -1,4 +1,4 @@
-.PHONY: all build test bench bench-py miri clean
+.PHONY: all build quickstart test bench bench-py miri clean
 
 SHELL := /usr/bin/env bash
 RUSTFLAGS_NATIVE ?= -C target-cpu=native
@@ -13,6 +13,11 @@ build:
 	@echo "==> [3/3] Building SPOKE 2: chromatin-kafka-demux (cdylib, panic=unwind)..."
 	RUSTFLAGS="$(RUSTFLAGS_NATIVE)" cargo build --manifest-path chromatin-kafka-demux/Cargo.toml --release
 	@echo "==> Build complete."
+
+quickstart: build
+	@echo "==> Running 30-second C-FFI visual quickstart..."
+	python3 examples/quickstart.py
+
 
 test: build
 	@echo "==> [1/5] Checking HUB #![no_std] bare-metal compatibility (rag & kafka)..."

@@ -51,7 +51,7 @@ Stage 1 (Guard):  pass to Stage 2                 ├──► RawPass (periodic
 Stage 2 (LHC)  : ├──► Zstd / LZ4 Compress         │                                  ├──► RawPass (LHC >= threshold)
 ```
 ---
-## Why Chromatin Core? (Engineering & FinOps Impact)
+### Why Chromatin Core? (Engineering & FinOps Impact)
 
 * **40–60% Lower Compute TCO:** Flags repetitive binary noise (`2B–16B` periodic frames, UUIDs, zero-paddings) and uncompressible blobs for a zero-allocation `RawPass` (`memcpy`) bypass before `Zstd`/`LZ4` matchfinders burn CPU cycles on hash collisions, while preventing broken JSON/code splits that inflate LLM token bills by up to 40%.
 * **Zero-Knowledge PII Privacy (`GDPR` / `HIPAA` / `SOC 2` Safe):** Unlike NLP splitters or regex parsers, Chromatin Core is silicon-blind to natural language semantics. Operating exclusively on hardware byte-gradient deltas inside CPU registers (`0` heap allocations), it never retains, logs, or parses payload contents—eliminating PII leakage surface at the routing layer.
@@ -127,7 +127,7 @@ Measured on 12 dedicated cores of an **Intel Xeon E5-2696 v3** (`x86-64-v3`, AVX
 | Workload / Pipeline | Engine / Mode (Cores · Runtime · Dataset & Mix) | Throughput | Key Quality & FinOps Metrics |
 | :--- | :--- | :--- | :--- |
 | **Core Math Engine** (`chromatin-lhc`) | **1T** · Native AVX2 (`Criterion`) · Synthetic & real dumps | **14.25 GB/s** | `0` heap allocations, `Zero-Div` L1-aligned LUT |
-| **Core Math Engine** (`chromatin-lhc`) | **12T** · Native `rayon` + AVX2 · `732.71 MiB` (`SRR1810902` dump) / `64 MiB` (L3 micro-batch) | **59.74 GB/s** (55.64 GiB/s) | Out-of-cache DDR4 bus limit (`732.71 MiB`); reaches **76.16 GB/s** (70.93 GiB/s) in L3 cache (`64 MiB`) |
+| **Core Math Engine** (`chromatin-lhc`) | **12T** · Native `rayon` + AVX2 · `732.71 MiB` (`SRR1810902` dump) / `64 MiB` (L3 micro-batch) | **59.74 GB/s** (55.64 GiB/s) | Out-of-cache DDR4 bus limit (`732.71 MiB`); reaches **76.89 GB/s** (71.61 GiB/s) in L3 cache (`64 MiB`) |
 | **RAG Semantic Chunker** (`smart-ingest`) | **12T** · Python C-FFI · `OpenStack nova.log` (100% structured logs) | **49.58 GB/s** (46.18 GiB/s) | **0.00% False Positives** on structured text and logs |
 | **RAG Semantic Chunker** (`smart-ingest`) | **12T** · Python C-FFI · `512.00 MiB` 14-corpus mix (59.5% text/logs, 40.5% binary) | **33.65 GB/s** | **97,677** semantic cuts; re-entrant `BufferOverflow` safe |
 | **RAG Semantic Chunker** (`smart-ingest`) | **1T** · Python C-FFI · `366.08 MiB` real corpora (53.2% text/logs, 46.8% binary) | **6.54 GB/s** (6.09 GiB/s) | Single-core stateful FSM baseline (**52,084** semantic cuts) |
@@ -171,7 +171,8 @@ To contextualize our single-core C-FFI baselines (**6.54 GB/s** for stateful RAG
 Chromatin Core is built to run natively across heterogeneous server fleets (`x86_64` and `ARM64`) while producing consistent chunking and filtering decisions regardless of CPU vendor:
 
 * **Native SIMD Acceleration (`x86_64` AVX2 & `ARM64` NEON):** Both critical hot paths—byte-gradient entropy scoring (`LHC`) and the 5-circuit periodic noise detector (strides `2B, 3B, 4B, 8B, and 16B` UUID)—are implemented directly using hardware vector intrinsics: 256-bit **AVX2** (`vpsadbw` and cross-lane sliding shifts) on Intel/AMD, and 128-bit **NEON** (`vaddlvq_u8` widening reduction without 8-bit overflow) on AWS Graviton and Apple Silicon.
-* **Cross-Architecture Result Parity:** The AVX2 and NEON execution paths are mathematically aligned, ensuring that mixed x86 and ARM clusters produce consistent semantic chunk boundaries and identical periodic-noise bypass decisions.
+* **Cross-Architecture Result Parity:** Each SIMD path maintains bit-exact parity with its ISA scalar reference. Because the branchless overlapping tail vector duplicates a single boundary pair at `len - (W + 1)` on vector-aligned lengths (`W = 32` for AVX2, `W = 16` for NEON), cross-ISA `LHC` scores carry an intentional, bounded `<= 1/N` single-pair variance—keeping semantic chunk boundaries and periodic-noise bypass decisions consistent across mixed x86 and ARM clusters.
+
 * **Zero-Config Runtime Dispatch:** When compiled with the `std` feature, the binary automatically detects `AVX2` support at runtime on `x86_64` and enables hardware acceleration without requiring target-specific builds. `ARM64` uses native NEON out of the box, while legacy hardware seamlessly falls back to a bit-exact scalar path with zero risk of illegal instruction (`SIGILL`) crashes.
 
 
@@ -294,6 +295,9 @@ from examples.quickstart import (
 
 lib = ctypes.CDLL(str(resolve_cdylib("chromatin-kafka-demux", "chromatin_kafka_demux", "CHROMATIN_DEMUX_LIB")))
 cfg = ChromatinDemuxConfig(lhc_bypass_threshold=80.0, max_batch_messages=256)
+
+# Production Note: Pre-allocate `msgs` and `results` once per worker and reuse them
+# across batches in a ring buffer to avoid per-batch Python ctypes allocation overhead.
 msgs = (ChromatinKafkaMessage * len(batch))()
 results = (ChromatinDemuxResult * len(batch))()
 out_count = ctypes.c_size_t(0)
@@ -384,9 +388,10 @@ In `chromatin-lhc/src/lut.rs`, the 4 KB (`1025 × f32`) reciprocal lookup table 
 ## 🗺️ Roadmap
 
 * **`v5.1.6` (Current):** User-space engine (`x86_64` AVX2 & `ARM64` NEON), discrete `1024B`/`64B` Vector FSM, 5-circuit branchless periodic noise autocorrelator, strict 40-byte C-ABI state contract, and full `Miri` memory-safety verification (`0 UB`).
-* **`Q1 2027` — Ergonomic Zero-Copy SDKs:** Official Python (`C-ABI` / `ctypes` with `py.typed`) and Go (`cgo`) ring-buffer wrappers that abstract raw pointer management and re-entrant `BufferOverflow` loops.
-* **`2027` — `x86_64-v4` (AVX-512) & Static `no-panic` Profile:** Folding 64-byte `SigmaFactor` micro-steps into single 512-bit `ZMM` registers (`_mm512_sad_epu8`) to saturate modern multi-channel DDR5 memory buses, alongside an optional total `panic = "abort"` + `#[no_panic]` build trajectory for ultra-low-latency edge deployments.
+* **`Q1 2027` — Ergonomic Zero-Copy SDKs & Multi-Arch CI:** Automated GitHub Actions matrix (`x86_64`, `ARM64`, `Miri`), pre-built wheel distributions, and official Python (`C-ABI` / `ctypes` with `py.typed`) and Go (`cgo`) ring-buffer wrappers that abstract raw pointer management and re-entrant `BufferOverflow` loops.
+* **`2027` — `x86_64-v4` (AVX-512) & Pure `panic = "abort"` Trajectory:** Folding 64-byte `SigmaFactor` micro-steps into single 512-bit `ZMM` registers (`_mm512_sad_epu8`) to saturate modern multi-channel DDR5 memory buses, alongside an optional end-to-end `panic = "abort"` build profile with panic-free assembly gating for ultra-low-latency edge deployments.
 * **`2028` — Edge & SmartNIC Offload:** Compiling the bare-metal `#![no_std]` core directly into **NVIDIA BlueField-3 DPU** firmware to filter binary and periodic noise before data crosses the host PCIe bus.
+
 
 ---
 
@@ -394,12 +399,11 @@ In `chromatin-lhc/src/lut.rs`, the 4 KB (`1025 × f32`) reciprocal lookup table 
 
 **Chromatin Core** is licensed under the **Business Source License 1.1 (BSL 1.1)** — see [LICENSE.md](LICENSE.md) for full terms.
 
-* **Licensor:** [@cromatin-dev](https://github.com/Cromatin-dev)
+* **Licensor:** [@Cromatin-dev](https://github.com/Cromatin-dev)
 * **Commercial Licensing & Inquiries:** For commercial licensing, enterprise integration, or partnership inquiries, contact the Licensor at [cromatin-dev@proton.me](mailto:cromatin-dev@proton.me).
 * **Additional Use Grant (Free Production Use):** You may freely use, modify, and deploy Chromatin Core in internal production environments of any scale, as well as for academic research and evaluation.
 * **Commercial Restriction:** Offering Chromatin Core (or a derivative) as a hosted commercial Managed Service, SaaS/PaaS data ingestion API, or embedding it into commercial database/streaming infrastructure products requires a separate commercial license from the Licensor.
-* **Open-Source Conversion:** On **December 1, 2030** (`Change Date: 2030-12-01`), the codebase automatically converts to **Apache License 2.0**.
+* **Open-Source Conversion:** On **December 1, 2030** (`Change Date: 2030-12-01`, or four years after the first public release of a given version, whichever comes first), the codebase automatically converts to **Apache License 2.0**.
 
 ---
-Copyright © 2026 [@cromatin-dev](https://github.com/Cromatin-dev). All rights reserved.
-
+Copyright © 2026 [@Cromatin-dev](https://github.com/Cromatin-dev). All rights reserved.

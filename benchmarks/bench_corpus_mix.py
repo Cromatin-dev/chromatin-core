@@ -156,10 +156,9 @@ def bench_rag_ingest(ingest_lib, stream_bytes: bytes, workers: int) -> tuple[flo
         chunk = stream_bytes[start:end]
         if len(chunk) < 1024:
             continue
-        raw_buf = ctypes.create_string_buffer(chunk, len(chunk) + 64)
-        aligned_addr = (ctypes.addressof(raw_buf) + 31) & ~31
-        ctypes.memmove(aligned_addr, chunk, len(chunk))
-        slices.append((raw_buf, aligned_addr, len(chunk)))
+        raw_buf = ctypes.create_string_buffer(chunk)
+        slices.append((raw_buf, ctypes.addressof(raw_buf), len(chunk)))
+
 
     def worker_fn(item):
         _keep, addr, length = item

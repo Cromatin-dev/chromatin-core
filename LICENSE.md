@@ -24,4 +24,4 @@ THE LICENSED WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR 
 
 ## Commercial Licensing
 
-For commercial SaaS/PaaS deployments, cloud managed offerings, or OEM embedding into commercial data engines prior to the Change Date, please contact the Licensor (**Cromatin-dev**) via the official repository channels.
+For commercial SaaS/PaaS deployments, cloud managed offerings, or OEM embedding into commercial data engines prior to the Change Date, please contact the Licensor (**Cromatin-dev**) at [cromatin-dev@proton.me](mailto:cromatin-dev@proton.me) or via the official repository channels.
