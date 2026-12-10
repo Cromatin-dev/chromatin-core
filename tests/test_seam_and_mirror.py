@@ -24,7 +24,7 @@ def evaluate_seam_accuracy(ingest_so: str | None = None, verbose: bool = False) 
 
     if verbose:
         print("=" * 78)
-        print("[AUDIT 1] CHUNKER SEMANTIC SEAM COORDINATE ACCURACY (GROUND TRUTH)")
+        print("[AUDIT 1] CHUNKER STRUCTURAL SEAM COORDINATE ACCURACY (GROUND TRUTH)")
         print("=" * 78)
 
     lib = ctypes.CDLL(str(resolved))

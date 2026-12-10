@@ -145,7 +145,7 @@ def collect_stateful_results(lib_path: str | None = None) -> list[dict]:
         f"covered={cursor}/{total_len}, context_switches={sum(c[3] for c in collected_chunks)}",
     )
     record(
-        "Semantic Context Switch Detection (SigmaFactor)",
+        "Structural Context Switch Detection (SigmaFactor)",
         has_context_switch,
         f"detected_switches={sum(c[3] for c in collected_chunks)}",
     )

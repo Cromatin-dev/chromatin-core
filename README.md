@@ -8,7 +8,7 @@
 [![CI](https://github.com/Cromatin-dev/chromatin-core/actions/workflows/ci.yml/badge.svg)](https://github.com/Cromatin-dev/chromatin-core/actions/workflows/ci.yml)
 
 
-**Chromatin Core** is a high-speed, zero-allocation **Entropy Router** and in-memory stream separator written in Rust. Combining hardware vector instructions (SIMD) with a bionic principle inspired by nature, it analyzes raw byte gradients directly inside the CPU cache—without tokenization or regular expressions. On a single core via Python C-FFI, it delivers a sustained baseline of **6.54 GB/s** for semantic RAG chunking and **9.27 GB/s** for full-scan Kafka stream routing (scaling on 12 cores up to **49.58 GB/s** for RAG and reaching **121.67–165.54 GB/s** peak throughput for Kafka on periodic binary noise).
+**Chromatin Core** is a high-speed, zero-allocation **Entropy Router** and in-memory stream separator written in Rust. Combining hardware vector instructions (SIMD) with a bionic principle inspired by nature, it analyzes raw byte gradients directly inside the CPU cache—without tokenization or regular expressions. On a single core via Python C-FFI, it delivers a sustained baseline of **6.54 GB/s** for structural RAG pre-chunking and **9.27 GB/s** for full-scan Kafka stream routing (scaling on 12 cores up to **49.58 GB/s** for RAG and reaching **121.67–165.54 GB/s** peak throughput for Kafka on periodic binary noise).
 
 Engineered as a FinOps primitive, Chromatin Core helps eliminate wasted CPU cycles at the pipeline boundary through byte-level entropy classification. In Kafka pipelines, it allows routing uncompressible encrypted payloads and repetitive digital noise into a direct bypass (`RawPass`) so brokers do not burn CPU cores on futile compression; in RAG pipelines, it helps strip binary clutter upfront and segment streams without breaking the structural integrity of text, logs, code, and JSON.
 
@@ -17,7 +17,7 @@ Engineered as a FinOps primitive, Chromatin Core helps eliminate wasted CPU cycl
 ---
 ## 📑 Table of Contents
 * [How It Works in Memory](#-how-it-works-in-memory)
-- [Why Chromatin Core?](#why-chromatin-core-engineering--finops-impact)
+* [Why Chromatin Core?](#why-chromatin-core-engineering--finops-impact)
 * [Hub & Spoke Architecture](#%EF%B8%8F-hub--spoke-architecture)
 * [Verified Performance Benchmarks](#-verified-performance-benchmarks)
 * [Quick Start](#-quick-start)
@@ -32,7 +32,7 @@ Engineered as a FinOps primitive, Chromatin Core helps eliminate wasted CPU cycl
 ## 🔍 How It Works in Memory
 
 ### 1. RAG Pipeline (`chromatin-smart-ingest`): Two-Phase Vector FSM
-The engine cruises across uniform data in fast `1024B` macro-strides (**Polymerase**). The moment local byte-gradient density (`LHC`) shifts sharply inside a stride, it switches to fine-grained `64B` micro-steps (**SigmaFactor**) to pinpoint the exact semantic boundary:
+The engine cruises across uniform data in fast `1024B` macro-strides (**Polymerase**). The moment local byte-gradient density (`LHC`) shifts sharply inside a stride, it switches to fine-grained `64B` micro-steps (**SigmaFactor**) to pinpoint the exact structural boundary:
 
 ```text
 Input Stream : [ Plain Text / Logs (LHC ~20)  ] [ Binary Dump (LHC ~85) ] [ JSON Payload (LHC ~29) ]
@@ -76,7 +76,7 @@ Replacing Shannon entropy with a **hardware-vectorized pseudo-entropy metric (`L
 Beyond that shared core metric, however, the two workloads diverge sharply:
 1. **Continuous Stream State vs. Whole-Message Evaluation:** The RAG chunker (`Spoke 1`) operates over continuous byte streams where sharp transitions in byte density and local entropy can span arbitrary buffer slices—when an entropy boundary is triggered, the engine yields the cut offset and exits the call while preserving a compact 40-byte state machine for the next slice. In contrast, Kafka ingress routing (`Spoke 2`) evaluates each message as a complete, self-contained unit without partial exits or cross-call state, eliminating state-tracking and synchronization overhead.
 2. **Bare-Metal Vectorization vs. FFI Crash Safety:** The core math engine (`Hub`) compiles with `panic = "abort"` to strip unwinding tables and maximize register allocation, while the C-FFI boundaries (`Spokes`) compile as isolated root manifests with `panic = "unwind"` so `std::panic::catch_unwind` can trap faults without crashing host runtimes (Python/Go/C++).
-3. **Distinct Workloads & Zero Dead Code:** The two Spokes solve fundamentally different problems: `Spoke 1` detects semantic boundaries inside text streams, while `Spoke 2` filters binary and periodic noise out of broker batches. Because Kafka pipelines do not need RAG chunking logic—and vice versa—compiling each Spoke independently with targeted feature flags (`feature = "rag"` vs. `feature = "kafka"`) tailors the underlying math core to each workload and produces a minimal, single-purpose binary with zero dead code.
+3. **Distinct Workloads & Zero Dead Code:** The two Spokes solve fundamentally different problems: `Spoke 1` detects structural boundaries inside text streams, while `Spoke 2` filters binary and periodic noise out of broker batches. Because Kafka pipelines do not need RAG chunking logic—and vice versa—compiling each Spoke independently with targeted feature flags (`feature = "rag"` vs. `feature = "kafka"`) tailors the underlying math core to each workload and produces a minimal, single-purpose binary with zero dead code.
 
 
 To satisfy these diverging constraints with zero runtime overhead, Chromatin Core isolates each Spoke as an independent root manifest while relying on ThinLTO to inline the shared SIMD core directly across crate boundaries:
@@ -112,7 +112,7 @@ graph LR
 ```
 
 * **Hub (`chromatin-lhc`):** A `#![no_std]`-compatible static math core (`0` external dependencies, `0` heap allocations) computing the Local Heterogeneity Coefficient (LHC) via Sum of Absolute Differences (SAD).
-* **Spoke 1 (`chromatin-smart-ingest`):** A stateful C-FFI semantic chunker governed by a strict **40-byte C-ABI** state contract (`ChromatinFFIStateMachine`) and driven by a nature-inspired two-phase **Vector FSM**. Like biological transcription machinery scanning DNA, the engine first cruises rapidly in large `1024B` macro-strides (**Polymerase phase**) to conserve compute cycles on uniform data; the moment an entropy inflection is detected inside a stride, it shifts into fine-grained `64B` micro-steps (**SigmaFactor phase**) to pinpoint the exact semantic cut boundary without breaking structural integrity.
+* **Spoke 1 (`chromatin-smart-ingest`):** A stateful C-FFI structural chunker governed by a strict **40-byte C-ABI** state contract (`ChromatinFFIStateMachine`) and driven by a nature-inspired two-phase **Vector FSM**. Like biological transcription machinery scanning DNA, the engine first cruises rapidly in large `1024B` macro-strides (**Polymerase phase**) to conserve compute cycles on uniform data; the moment an entropy inflection is detected inside a stride, it shifts into fine-grained `64B` micro-steps (**SigmaFactor phase**) to pinpoint the exact structural cut boundary without breaking structural integrity.
 * **Spoke 2 (`chromatin-kafka-demux`):** A stateless batch demultiplexer with a two-stage ingress filter: first, a 3-point payload sampler (`+32B` header skip) paired with a 5-circuit branchless autocorrelator isolates repetitive periodic noise in 192 bytes; second, non-periodic messages undergo a full-payload SIMD pseudo-entropy (`LHC`) scan to separate high-entropy encrypted/compressed blobs (`RawPass`) from compressible text and logs.
 
 
@@ -128,9 +128,9 @@ Measured on 12 dedicated cores of an **Intel Xeon E5-2696 v3** (`x86-64-v3`, AVX
 | :--- | :--- | :--- | :--- |
 | **Core Math Engine** (`chromatin-lhc`) | **1T** · Native AVX2 (`Criterion`) · Synthetic & real dumps | **14.25 GB/s** | `0` heap allocations, `Zero-Div` L1-aligned LUT |
 | **Core Math Engine** (`chromatin-lhc`) | **12T** · Native `rayon` + AVX2 · `732.71 MiB` (`SRR1810902` dump) / `64 MiB` (L3 micro-batch) | **59.74 GB/s** (55.64 GiB/s) | Out-of-cache DDR4 bus limit (`732.71 MiB`); reaches **76.89 GB/s** (71.61 GiB/s) in L3 cache (`64 MiB`) |
-| **RAG Semantic Chunker** (`smart-ingest`) | **12T** · Python C-FFI · `OpenStack nova.log` (100% structured logs) | **49.58 GB/s** (46.18 GiB/s) | **0.00% False Positives** on structured text and logs |
-| **RAG Semantic Chunker** (`smart-ingest`) | **12T** · Python C-FFI · `512.00 MiB` 14-corpus mix (59.5% text/logs, 40.5% binary) | **33.65 GB/s** | **97,677** semantic cuts; re-entrant `BufferOverflow` safe |
-| **RAG Semantic Chunker** (`smart-ingest`) | **1T** · Python C-FFI · `366.08 MiB` real corpora (53.2% text/logs, 46.8% binary) | **6.54 GB/s** (6.09 GiB/s) | Single-core stateful FSM baseline (**52,084** semantic cuts) |
+| **RAG Structural Chunker** (`smart-ingest`) | **12T** · Python C-FFI · `OpenStack nova.log` (100% structured logs) | **49.58 GB/s** (46.18 GiB/s) | **0.00% False Positives** on structured text and logs |
+| **RAG Structural Chunker** (`smart-ingest`) | **12T** · Python C-FFI · `512.00 MiB` 14-corpus mix (59.5% text/logs, 40.5% binary) | **33.65 GB/s** | **97,677** structural cuts; re-entrant `BufferOverflow` safe |
+| **RAG Structural Chunker** (`smart-ingest`) | **1T** · Python C-FFI · `366.08 MiB` real corpora (53.2% text/logs, 46.8% binary) | **6.54 GB/s** (6.09 GiB/s) | Single-core stateful FSM baseline (**52,084** structural cuts) |
 | **Kafka Demultiplexer** (`kafka-demux`) | **12T** · C-FFI Ring Buffer · `256.00 MiB` (100% periodic binary frames, 36,699 msgs) | **165.54 GB/s** (154.17 GiB/s) | **100.00% Precision**, **98.58% Recall**, **99.29% Accuracy** |
 | **Kafka Demultiplexer** (`kafka-demux`) | **12T** · C-FFI Ring Buffer · `512.00 MiB` 14-corpus mix (40.5% periodic/binary noise, 59.5% text/logs; 65,707 msgs) | **121.67 GB/s** (113.31 GiB/s) | **40.5% noise** isolated to `RawPass` (`0.00% FP`) |
 | **Kafka Demultiplexer** (`kafka-demux`) | **12T** · Python C-FFI · `366.08 MiB` real corpora without periodic noise (46.8% high-entropy binary, 53.2% text/logs) | **18.04 GB/s** (16.80 GiB/s) | Full `LHC` byte-level scan; **100.00% Precision**, `0.00% FP` |
@@ -142,14 +142,14 @@ Measured on 12 dedicated cores of an **Intel Xeon E5-2696 v3** (`x86-64-v3`, AVX
 
 To contextualize our single-core C-FFI baselines (**6.54 GB/s** for stateful RAG chunking and **9.27 GB/s** for worst-case full-scan Kafka demultiplexing on Intel Xeon E5-2696 v3 / Haswell-EP), the tables below list established industry reference throughput ranges that standard chunkers, tokenizers, and ingress tools achieve on a single core of comparable Haswell-EP hardware under similar mixed-corpus conditions:
 
-#### 1. Semantic RAG Chunkers & Tokenizers (Single Core vs. `6.54 GB/s` 1T)
+#### 1. Structural RAG Chunkers & Tokenizers (Single Core vs. `6.54 GB/s` 1T)
 
 | Chunker / Tokenizer Architecture (Single Haswell-EP Core) | Reference 1T Throughput | Chromatin Speedup (`6.54 GB/s` 1T) |
 | :--- | :--- | :--- |
 | **Python Regex Splitters (`LangChain RecursiveCharacterTextSplitter`)** | 0.02 – 0.05 GB/s | **130x – 320x faster** |
 | **Rust BPE Tokenizers (`tiktoken` / `HuggingFace tokenizers`)** | 0.03 – 0.08 GB/s | **80x – 210x faster** |
 | **Compiled Rust Regex / Aho-Corasick Splitters (`text-splitter` / `semchunk`)** | 0.15 – 0.45 GB/s | **14x – 43x faster** |
-| **Chromatin RAG Semantic Chunker (`1T` Python C-FFI, stateful Vector FSM)** | **6.54 GB/s** (measured) | **Baseline** |
+| **Chromatin RAG Structural Chunker (`1T` Python C-FFI, stateful Vector FSM)** | **6.54 GB/s** (measured) | **Baseline** |
 
 #### 2. Stream Ingress Routers & Compressors (Single Core vs. `9.27 GB/s` 1T)
 
@@ -171,7 +171,7 @@ To contextualize our single-core C-FFI baselines (**6.54 GB/s** for stateful RAG
 Chromatin Core is built to run natively across heterogeneous server fleets (`x86_64` and `ARM64`) while producing consistent chunking and filtering decisions regardless of CPU vendor:
 
 * **Native SIMD Acceleration (`x86_64` AVX2 & `ARM64` NEON):** Both critical hot paths—byte-gradient entropy scoring (`LHC`) and the 5-circuit periodic noise detector (strides `2B, 3B, 4B, 8B, and 16B` UUID)—are implemented directly using hardware vector intrinsics: 256-bit **AVX2** (`vpsadbw` and cross-lane sliding shifts) on Intel/AMD, and 128-bit **NEON** (`vaddlvq_u8` widening reduction without 8-bit overflow) on AWS Graviton and Apple Silicon.
-* **Cross-Architecture Result Parity:** Each SIMD path maintains bit-exact parity with its ISA scalar reference. Because the branchless overlapping tail vector duplicates a single boundary pair at `len - (W + 1)` on vector-aligned lengths (`W = 32` for AVX2, `W = 16` for NEON), cross-ISA `LHC` scores carry an intentional, bounded `<= 1/N` single-pair variance—keeping semantic chunk boundaries and periodic-noise bypass decisions consistent across mixed x86 and ARM clusters.
+* **Cross-Architecture Result Parity:** Each SIMD path maintains bit-exact parity with its ISA scalar reference. Because the branchless overlapping tail vector duplicates a single boundary pair at `len - (W + 1)` on vector-aligned lengths (`W = 32` for AVX2, `W = 16` for NEON), cross-ISA `LHC` scores carry an intentional, bounded `<= 1/N` single-pair variance—keeping structural chunk boundaries and periodic-noise bypass decisions consistent across mixed x86 and ARM clusters.
 
 * **Zero-Config Runtime Dispatch:** When compiled with the `std` feature, the binary automatically detects `AVX2` support at runtime on `x86_64` and enables hardware acceleration without requiring target-specific builds. `ARM64` uses native NEON out of the box, while legacy hardware seamlessly falls back to a bit-exact scalar path with zero risk of illegal instruction (`SIGILL`) crashes.
 
@@ -236,10 +236,10 @@ make bench-py
 ---
 ## 💻 Usage (30-Second Python C-FFI Integration)
 
-A complete, zero-dependency runnable script is included in [`examples/quickstart.py`](examples/quickstart.py). Run `python3 examples/quickstart.py` right after `make build` to see live semantic stream splitting (`Logs → Binary Dump → JSON`) and Kafka `RawPass` routing in action:
+A complete, zero-dependency runnable script is included in [`examples/quickstart.py`](examples/quickstart.py). Run `python3 examples/quickstart.py` right after `make build` to see live structural stream splitting (`Logs → Binary Dump → JSON`) and Kafka `RawPass` routing in action:
 
 ```text
-=== [1/2] SPOKE 1: Visual Semantic Chunker (`chromatin-smart-ingest`) ===
+=== [1/2] SPOKE 1: Visual Structural Chunker (`chromatin-smart-ingest`) ===
 Stream Layout : [0..4095) Logs | [4095..8191) Binary | [8191..12262) JSON
 Total Stream  : 12,262 B -> Split into 3 chunks:
 
@@ -257,7 +257,7 @@ Total Stream  : 12,262 B -> Split into 3 chunks:
   msg_id=1003 | encrypted_random_blob  (4096 B) | LHC=127.93 -> RawPass (SKIP ZSTD/LZ4)
 ```
 
-### 1. Semantic RAG Chunking (`chromatin-smart-ingest`)
+### 1. Structural RAG Chunking (`chromatin-smart-ingest`)
 Zero-initialize the 40-byte `ChromatinFFIStateMachine` struct (cold start) and invoke `chromatin_process_buffer_monolith` in a re-entrant loop until it returns `0` (`Success`). If the output array fills before reaching the end of the slice, the engine returns `2` (`BufferOverflow`) with its exact cursor persisted inside `state`—simply drain `out_splits` and re-invoke with the exact same `base_data_ptr`:
 
 ```python

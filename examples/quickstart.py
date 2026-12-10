@@ -3,7 +3,7 @@
 Chromatin Core — Visual 30-Second Quickstart
 Demonstrates both C-FFI Spokes using Python's built-in `ctypes` (zero dependencies):
   1. Spoke 1 (`chromatin-smart-ingest`): Visually shows where and why a mixed
-     stream (Logs -> High-Entropy Binary -> JSON) is split into semantic chunks.
+     stream (Logs -> High-Entropy Binary -> JSON) is split into structural chunks.
   2. Spoke 2 (`chromatin-kafka-demux`): Routes a mixed batch of Kafka messages
      between `RawPass` (zero-compression bypass) and `Zstd/LZ4` compression.
 
@@ -38,7 +38,7 @@ class ChromatinFFIStateMachine(ctypes.Structure):
 
 
 class ChromatinChunkBoundary(ctypes.Structure):
-    """24-byte C-ABI output descriptor for a detected semantic chunk."""
+    """24-byte C-ABI output descriptor for a detected structural chunk."""
 
     _fields_ = [
         ("offset", ctypes.c_size_t),
@@ -129,11 +129,11 @@ def format_preview(raw: bytes, max_chars: int = 36) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Demo 1: Spoke 1 — Visual Semantic Stream Splitting (`chromatin-smart-ingest`)
+# Demo 1: Spoke 1 — Visual structural Stream Splitting (`chromatin-smart-ingest`)
 # ---------------------------------------------------------------------------
 
 
-def demo_rag_semantic_chunker(lib_path: Path) -> None:
+def demo_rag_structural_chunker(lib_path: Path) -> None:
     lib = ctypes.CDLL(str(lib_path))
     fn = lib.chromatin_process_buffer_monolith
     fn.argtypes = [
@@ -203,7 +203,7 @@ def demo_rag_semantic_chunker(lib_path: Path) -> None:
         if status != 2:
             raise RuntimeError(f"RAG chunker failed with ChromatinStatus={status}")
 
-    print("=== [1/2] SPOKE 1: Visual Semantic Chunker (`chromatin-smart-ingest`) ===")
+    print("=== [1/2] SPOKE 1: Visual Structural Chunker (`chromatin-smart-ingest`) ===")
     print(f"Stream Layout : [0..{seam_1}) Logs | [{seam_1}..{seam_2}) Binary | [{seam_2}..{len(stream)}) JSON")
     print(f"Total Stream  : {len(stream):,} B -> Split into {len(chunks)} chunks:\n")
 
@@ -296,7 +296,7 @@ def main() -> int:
     demux_lib = resolve_cdylib(
         "chromatin-kafka-demux", "chromatin_kafka_demux", "CHROMATIN_DEMUX_LIB"
     )
-    demo_rag_semantic_chunker(ingest_lib)
+    demo_rag_structural_chunker(ingest_lib)
     demo_kafka_demux_router(demux_lib)
     return 0
 
