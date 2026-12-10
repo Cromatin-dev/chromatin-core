@@ -237,14 +237,29 @@ mod tests {
 
     #[test]
     fn test_simd_scalar_bit_exact_parity_all_lengths() {
-        let mut buf = [0u8; 4096];
+        // Miri interprets every byte, so the full 0..=4096 sweep costs ~25 min in CI.
+        // Under Miri keep a branch-covering subset only: all lengths 0..=130 (len < 2
+        // guard, NEON 17B / AVX2 33B thresholds, vector-aligned multiples of
+        // 32/64/96/128) plus the reciprocal-LUT boundary crossing at 1023..=1025
+        // (`len <= 1024` fast path vs fallback). Native builds keep the full sweep.
+        #[cfg(miri)]
+        const BUF_LEN: usize = 1025;
+        #[cfg(not(miri))]
+        const BUF_LEN: usize = 4096;
+
+        let mut buf = [0u8; BUF_LEN];
         let mut seed: u32 = 0x1234_5678;
         for b in buf.iter_mut() {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
             *b = (seed >> 24) as u8;
         }
 
-        for len in 0..=4096 {
+        #[cfg(miri)]
+        let lengths = (0..=130).chain(1023..=1025);
+        #[cfg(not(miri))]
+        let lengths = 0..=BUF_LEN;
+
+        for len in lengths {
             let slice = &buf[..len];
             let (raw_sad, raw_val, _) = calculate_lhc_raw(slice);
             let expected_sad = calculate_lhc_scalar(slice);
