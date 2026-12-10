@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-x86_64:
+    name: x86_64 test suite (no_std check, Rust unit, C-FFI pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install pytest
+        run: python3 -m pip install --upgrade pytest
+      - name: make test
+        run: make test
+
+  miri-ub-check:
+    name: Miri UB / leak / data-race verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - name: make miri
+        run: make miri
+
+  check-arm64:
+    name: aarch64-unknown-linux-gnu cross-check (NEON parity)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+      - name: cargo check chromatin-lhc (rag, no_std)
+        run: >-
+          cargo check --target aarch64-unknown-linux-gnu
+          --manifest-path chromatin-monorepo/Cargo.toml
+          -p chromatin-lhc --no-default-features --features "rag"
+      - name: cargo check chromatin-lhc (kafka, no_std)
+        run: >-
+          cargo check --target aarch64-unknown-linux-gnu
+          --manifest-path chromatin-monorepo/Cargo.toml
+          -p chromatin-lhc --no-default-features --features "kafka"
+      - name: cargo check chromatin-smart-ingest
+        run: >-
+          cargo check --target aarch64-unknown-linux-gnu
+          --manifest-path chromatin-smart-ingest/Cargo.toml
+      - name: cargo check chromatin-kafka-demux
+        run: >-
+          cargo check --target aarch64-unknown-linux-gnu
+          --manifest-path chromatin-kafka-demux/Cargo.toml

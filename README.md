@@ -5,7 +5,7 @@
 [![License: BSL 1.1](https://img.shields.io/badge/License-BSL_1.1-blue.svg)](LICENSE.md)
 [![Language: Rust 2021](https://img.shields.io/badge/Language-Rust_2021-orange.svg)](https://rust-lang.org)
 [![SIMD: AVX2 & NEON](https://img.shields.io/badge/SIMD-AVX2_%26_NEON-blueviolet.svg)](#hardware-acceleration--simd-parity)
-[![Memory Safety: Miri Tested](https://img.shields.io/badge/Memory_Safety-Miri_Tested-brightgreen.svg)](#memory-safety--zero-oob-guarantees)
+[![CI](https://github.com/Cromatin-dev/chromatin-core/actions/workflows/ci.yml/badge.svg)](https://github.com/Cromatin-dev/chromatin-core/actions/workflows/ci.yml)
 
 
 **Chromatin Core** is a high-speed, zero-allocation **Entropy Router** and in-memory stream separator written in Rust. Combining hardware vector instructions (SIMD) with a bionic principle inspired by nature, it analyzes raw byte gradients directly inside the CPU cache—without tokenization or regular expressions. On a single core via Python C-FFI, it delivers a sustained baseline of **6.54 GB/s** for semantic RAG chunking and **9.27 GB/s** for full-scan Kafka stream routing (scaling on 12 cores up to **49.58 GB/s** for RAG and reaching **121.67–165.54 GB/s** peak throughput for Kafka on periodic binary noise).
@@ -388,7 +388,7 @@ In `chromatin-lhc/src/lut.rs`, the 4 KB (`1025 × f32`) reciprocal lookup table 
 ## 🗺️ Roadmap
 
 * **`v5.1.6` (Current):** User-space engine (`x86_64` AVX2 & `ARM64` NEON), discrete `1024B`/`64B` Vector FSM, 5-circuit branchless periodic noise autocorrelator, strict 40-byte C-ABI state contract, and full `Miri` memory-safety verification (`0 UB`).
-* **`Q1 2027` — Ergonomic Zero-Copy SDKs & Multi-Arch CI:** Automated GitHub Actions matrix (`x86_64`, `ARM64`, `Miri`), pre-built wheel distributions, and official Python (`C-ABI` / `ctypes` with `py.typed`) and Go (`cgo`) ring-buffer wrappers that abstract raw pointer management and re-entrant `BufferOverflow` loops.
+* **`Q1 2027` — Ergonomic Zero-Copy SDKs:** Pre-built wheel distributions, and official Python (`C-ABI` / `ctypes` with `py.typed`) and Go (`cgo`) ring-buffer wrappers that abstract raw pointer management and re-entrant `BufferOverflow` loops.
 * **`2027` — `x86_64-v4` (AVX-512) & Pure `panic = "abort"` Trajectory:** Folding 64-byte `SigmaFactor` micro-steps into single 512-bit `ZMM` registers (`_mm512_sad_epu8`) to saturate modern multi-channel DDR5 memory buses, alongside an optional end-to-end `panic = "abort"` build profile with panic-free assembly gating for ultra-low-latency edge deployments.
 * **`2028` — Edge & SmartNIC Offload:** Compiling the bare-metal `#![no_std]` core directly into **NVIDIA BlueField-3 DPU** firmware to filter binary and periodic noise before data crosses the host PCIe bus.
 
