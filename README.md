@@ -21,7 +21,7 @@ Engineered as a FinOps primitive, Chromatin Core helps eliminate wasted CPU cycl
 * [Hub & Spoke Architecture](#%EF%B8%8F-hub--spoke-architecture)
 * [Verified Performance Benchmarks](#-verified-performance-benchmarks)
 * [Quick Start](#-quick-start)
-* [Usage (30-Second Python C-FFI Integration)](#-usage-30-second-python-c-ffi-integration)
+* [Usage (3-Line Python SDK Integration)](#-usage-3-line-python-sdk-integration)
 * [C-ABI Contract Reference](#-c-abi-contract-reference)
 * [Hardware Acceleration & SIMD Parity](#-hardware-acceleration--simd-parity)
 * [Memory Safety & Zero-OOB Guarantees](#%EF%B8%8F-memory-safety--zero-oob-guarantees)
@@ -138,6 +138,19 @@ Measured on 12 dedicated cores of an **Intel Xeon E5-2696 v3** (`x86-64-v3`, AVX
 
 > *Note on Kafka Demux Throughput:* Effective logical throughput (**121.67–165.54 GB/s**) exceeds sequential DRAM bandwidth (~60 GB/s) on streams rich in periodic binary noise and micro-packets (`<1024B`) because the 3-point scanner triggers an early exit at the first payload probe (`+32B`) when invoked with pre-allocated C-ABI descriptor ring buffers. On real corpora without periodic noise (**9.27 GB/s** 1T / **18.04 GB/s** 12T), throughput reflects full byte-level `LHC` scanning across all payloads plus Python `ctypes` batch marshaling.
 
+### End-to-End Kafka + `Zstd` Pipeline Impact (`benchmarks/bench_zstd_e2e.py`)
+
+Measured on **973.00 MiB** (`65,536 × 16 KiB` messages) assembled from `./datasets` (`$CHROMATIN_DATASETS_DIR`: ~57.9% compressible logs/text/XML, ~42.1% high-entropy binary dumps and periodic frames) using native `libzstd` (`level=3`) on **Intel Xeon E5-2696 v3**:
+
+
+| Concurrency | Blind `Zstd` Only (Wall / Throughput) | `Chromatin RawPass + Zstd` (Wall / Throughput) | Router Overhead | End-to-End Time & CPU Saved | Output Footprint (`Ratio`) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **1T** (Single Core) | `3.026 s` (`0.34 GB/s`) | **`2.061 s` (`0.49 GB/s`)** | `200.23 ms` | **`31.9%` saved** (`1.47x` faster) | `442.2 → 497.7 MiB` (`2.20x → 1.96x`, `+12.5%` for `42.1%` uncompressed `RawPass`) |
+| **12T** (Multi-Core) | `1.060 s` (`0.96 GB/s`) | **`0.842 s` (`1.21 GB/s`)** | `32.87 ms` | **`20.6%` saved** (`1.26x` faster) | `442.2 → 497.7 MiB` (`2.20x → 1.96x`, `+12.5%` for `42.1%` uncompressed `RawPass`) |
+
+> *Note on Host Runtime Overhead:* Both pipelines in `bench_zstd_e2e.py` are orchestrated from Python via `ctypes` (`65,536` per-message C-FFI transitions). On `12T`, Python GIL scheduling between `ZSTD_compress` calls accounts for ~10% of the wall-clock difference compared to `1T`; in native host runtimes (`Rust`, `Go`, `C++`) without GIL contention, end-to-end multi-core savings track the single-core baseline (**~30–35%**).
+
+
 ### Single-Core Industry Reference Baselines (Comparable Haswell-EP Hardware)
 
 To contextualize our single-core C-FFI baselines (**6.54 GB/s** for stateful RAG chunking and **9.27 GB/s** for worst-case full-scan Kafka demultiplexing on Intel Xeon E5-2696 v3 / Haswell-EP), the tables below list established industry reference throughput ranges that standard chunkers, tokenizers, and ingress tools achieve on a single core of comparable Haswell-EP hardware under similar mixed-corpus conditions:
@@ -203,16 +216,22 @@ No external datasets are required to verify or benchmark Chromatin Core: when no
 # 1. Build the core hub and both C-FFI shared libraries (.so / .dylib) in release mode
 make build
 
-# 2. Run the 30-second visual C-FFI demonstration for both Spokes
+# 2. Optional: install the zero-dependency Python SDK wrapper (`py.typed` included)
+pip install --no-build-isolation -e sdk/chromatin-py
+
+# 3. Run the 30-second visual C-FFI demonstration for both Spokes
 python3 examples/quickstart.py
 
-# 3. Verify #![no_std] compatibility and run Rust unit tests + Python C-ABI / Vector FSM suites
+# 4. Verify #![no_std] compatibility and run Rust unit tests + Python C-ABI / Vector FSM suites
 make test
 
-# 4. Run native Rust Criterion benchmarks (uses built-in 64 MiB synthetic stream or CHROMATIN_BENCH_DATASET)
+# 5. Verify zero Undefined Behavior (UB) & zero memory leaks via Rust Miri
+make miri
+
+# 6. Run native Rust Criterion benchmarks (uses built-in 64 MiB synthetic stream or CHROMATIN_BENCH_DATASET)
 make bench
 
-# 5. Run end-to-end Python C-FFI throughput benchmark (uses built-in 256 MiB synthetic mix, no downloads needed)
+# 7. Run end-to-end Python C-FFI throughput benchmark (uses built-in 256 MiB synthetic mix, no downloads needed)
 make bench-py
 ```
 
@@ -234,9 +253,9 @@ make bench-py
 > **Host Integration Best Practice (Zero-Allocation Ring Buffer):**
 > When invoking `chromatin_demux_process_batch` from managed runtimes (Python, Go, JVM), pre-allocate and reuse `ChromatinKafkaMessage` descriptor arrays and `ChromatinDemuxResult` buffers inside a ring pool. Dynamically constructing or mutating `ctypes`/FFI descriptor structs on the fly per batch incurs ~20x host-side GIL/allocation overhead (~5 GB/s ceiling in Python), whereas reusing pre-allocated C-ABI buffers unlocks full memory-bus throughput (**>120 GB/s** on 12 cores).
 ---
-## 💻 Usage (30-Second Python C-FFI Integration)
+## 💻 Usage (3-Line Python SDK Integration)
 
-A complete, zero-dependency runnable script is included in [`examples/quickstart.py`](examples/quickstart.py). Run `python3 examples/quickstart.py` right after `make build` to see live structural stream splitting (`Logs → Binary Dump → JSON`) and Kafka `RawPass` routing in action:
+Install the zero-dependency wrapper with `pip install --no-build-isolation -e sdk/chromatin-py` (or add `sdk/chromatin-py` to `PYTHONPATH`). A standalone zero-import demo script is also included in [`examples/quickstart.py`](examples/quickstart.py):
 
 ```text
 === [1/2] SPOKE 1: Visual Structural Chunker (`chromatin-smart-ingest`) ===
@@ -257,62 +276,26 @@ Total Stream  : 12,262 B -> Split into 3 chunks:
   msg_id=1003 | encrypted_random_blob  (4096 B) | LHC=127.93 -> RawPass (SKIP ZSTD/LZ4)
 ```
 
-### 1. Structural RAG Chunking (`chromatin-smart-ingest`)
-Zero-initialize the 40-byte `ChromatinFFIStateMachine` struct (cold start) and invoke `chromatin_process_buffer_monolith` in a re-entrant loop until it returns `0` (`Success`). If the output array fills before reaching the end of the slice, the engine returns `2` (`BufferOverflow`) with its exact cursor persisted inside `state`—simply drain `out_splits` and re-invoke with the exact same `base_data_ptr`:
+### 1. Structural RAG Chunking (`ChromatinChunker`)
+`ChromatinChunker` encapsulates the 40-byte `ChromatinFFIStateMachine` and automatically drains re-entrant `BufferOverflow` iterations behind a zero-copy `memoryview` API:
 
 ```python
-import ctypes
-from examples.quickstart import ChromatinFFIStateMachine, ChromatinChunkBoundary, resolve_cdylib
+from chromatin import ChromatinChunker
 
-lib = ctypes.CDLL(str(resolve_cdylib("chromatin-smart-ingest", "chromatin_smart_ingest", "CHROMATIN_INGEST_LIB")))
-state = ChromatinFFIStateMachine()  # 40-byte C-ABI state (cold start)
-splits = (ChromatinChunkBoundary * 64)()
-count, consumed = ctypes.c_size_t(0), ctypes.c_size_t(0)
-buf = (ctypes.c_uint8 * len(payload)).from_buffer_copy(payload)
-
-while True:
-    status = lib.chromatin_process_buffer_monolith(
-        ctypes.c_float(25.0), 128, 8192, ctypes.c_uint64(0x1),
-        buf, len(payload), 0, ctypes.byref(state),
-        splits, 64, ctypes.byref(count), ctypes.byref(consumed),
-    )
-    for chunk in splits[: count.value]:
-        process_chunk(payload[chunk.offset : chunk.offset + chunk.length], chunk.is_context_switch)
-    if status == 0:    # Success
-        break
-    if status != 2:    # 2 == BufferOverflow (drain & continue); anything else is an error
-        raise RuntimeError(f"FFI error status: {status}")
+chunker = ChromatinChunker(delta_threshold=25.0, min_chunk_size=128, max_chunk_size=8192)
+for view, boundary in chunker.split_views(payload):
+    process_chunk(view, is_context_switch=boundary.is_context_switch)
 ```
 
-### 2. Kafka Stream Entropy Routing (`chromatin-kafka-demux`)
-Populate a pre-allocated ring array of `ChromatinKafkaMessage` zero-copy pointers and call `chromatin_demux_process_batch`. Messages flagged with `is_binary_bypass == 1` are routed to `RawPass` (skipping `Zstd`/`LZ4`), while compressible text and logs continue to the codec:
+### 2. Kafka Stream Entropy Routing (`ChromatinDemux`)
+`ChromatinDemux` pre-allocates C-ABI descriptor ring buffers once at initialization and reuses them across batches (`route_batch` for byte payloads, or `route_raw_pointers` for zero-marshal `(msg_id, ptr_addr, len)` tuples):
 
 ```python
-import ctypes
-from examples.quickstart import (
-    ChromatinDemuxConfig, ChromatinKafkaMessage, ChromatinDemuxResult, resolve_cdylib
-)
+from chromatin import ChromatinDemux
 
-lib = ctypes.CDLL(str(resolve_cdylib("chromatin-kafka-demux", "chromatin_kafka_demux", "CHROMATIN_DEMUX_LIB")))
-cfg = ChromatinDemuxConfig(lhc_bypass_threshold=80.0, max_batch_messages=256)
-
-# Production Note: Pre-allocate `msgs` and `results` once per worker and reuse them
-# across batches in a ring buffer to avoid per-batch Python ctypes allocation overhead.
-msgs = (ChromatinKafkaMessage * len(batch))()
-results = (ChromatinDemuxResult * len(batch))()
-out_count = ctypes.c_size_t(0)
-
-# Bind zero-copy pointers into `msgs` (keep `c_buffers` alive during the FFI call)
-c_buffers = [(ctypes.c_uint8 * len(m)).from_buffer_copy(m) for m in batch]
-for i, c_buf in enumerate(c_buffers):
-    msgs[i] = ChromatinKafkaMessage(msg_id=i, data_ptr=c_buf, data_len=len(c_buf))
-
-status = lib.chromatin_demux_process_batch(
-    ctypes.byref(cfg), msgs, len(batch), results, len(batch), ctypes.byref(out_count)
-)
-assert status == 0
-for res in results[: out_count.value]:
-    route = "RawPass" if res.is_binary_bypass else "Compress"
+demux = ChromatinDemux(lhc_bypass_threshold=80.0, max_batch_messages=256)
+for decision in demux.route_batch(batch):
+    route = "RawPass" if decision.is_binary_bypass else "Compress"
 ```
 
 ---
@@ -330,8 +313,10 @@ chromatin-core/
 │   └── chromatin-lhc/
 ├── chromatin-smart-ingest/     # SPOKE 1: Stateful RAG chunker (cdylib, panic = "unwind", 40B C-ABI)
 ├── chromatin-kafka-demux/      # SPOKE 2: High-load Kafka router (cdylib, AVX2 + NEON autocorrelator)
+├── sdk/
+│   └── chromatin-py/           # Zero-dependency Python C-FFI wrapper (`py.typed` included)
 ├── examples/                   # Runnable 30-second C-FFI quickstart demo (quickstart.py)
-├── tests/                      # C-ABI layout gates, stateful FSM & periodicity test suites
+├── tests/                      # C-ABI layout gates, stateful FSM, SDK & periodicity test suites
 ├── benchmarks/                 # Self-contained corpus throughput benchmarks
 └── scripts/                    # Benchmark dataset fetcher (fetch_datasets.sh)
 ```
@@ -387,8 +372,8 @@ In `chromatin-lhc/src/lut.rs`, the 4 KB (`1025 × f32`) reciprocal lookup table 
 ---
 ## 🗺️ Roadmap
 
-* **`v5.1.6` (Current):** User-space engine (`x86_64` AVX2 & `ARM64` NEON), discrete `1024B`/`64B` Vector FSM, 5-circuit branchless periodic noise autocorrelator, strict 40-byte C-ABI state contract, and full `Miri` memory-safety verification (`0 UB`).
-* **`Q1 2027` — Ergonomic Zero-Copy SDKs:** Pre-built wheel distributions, and official Python (`C-ABI` / `ctypes` with `py.typed`) and Go (`cgo`) ring-buffer wrappers that abstract raw pointer management and re-entrant `BufferOverflow` loops.
+* **`v5.1.6` (Current):** User-space engine (`x86_64` AVX2 & `ARM64` NEON), discrete `1024B`/`64B` Vector FSM, 5-circuit branchless periodic noise autocorrelator, strict 40-byte C-ABI state contract, zero-dependency Python SDK (`sdk/chromatin-py` with `py.typed`), and full `Miri` memory-safety verification (`0 UB`).
+* **`Q1 2027` — Pre-Built Wheels & Go SDK:** Pre-built PyPI binary wheels (`manylinux` / `macOS arm64`) and an idiomatic Go (`cgo`) ring-buffer wrapper.
 * **`2027` — `x86_64-v4` (AVX-512) & Pure `panic = "abort"` Trajectory:** Folding 64-byte `SigmaFactor` micro-steps into single 512-bit `ZMM` registers (`_mm512_sad_epu8`) to saturate modern multi-channel DDR5 memory buses, alongside an optional end-to-end `panic = "abort"` build profile with panic-free assembly gating for ultra-low-latency edge deployments.
 * **`2028` — Edge & SmartNIC Offload:** Compiling the bare-metal `#![no_std]` core directly into **NVIDIA BlueField-3 DPU** firmware to filter binary and periodic noise before data crosses the host PCIe bus.
 
