@@ -665,4 +665,79 @@ mod tests {
         };
         assert_eq!(s2, ChromatinStatus::InvalidStateMismatch);
     }
+
+    #[test]
+    fn test_cross_isa_stride_boundary_behavior() {
+        // Reproduces the 1024B macro-stride boundary case where W=32 (x86_64) vs W=16 (aarch64)
+        // overlapping tail duplication differs by up to 255/64 (~3.98) across 16 x 64B cells:
+        //   - x86_64 (W=32): cell LHC = 25.3125 >= 25.0 -> triggers SigmaFactor cut
+        //   - aarch64 (W=16): cell LHC = 21.328125 < 25.0 -> stays in Polymerase
+        let mut cell = [0u8; 64];
+        for i in 0..32 {
+            cell[i * 2 + 1] = 15;
+        }
+        cell[31] = 0;
+        cell[32] = 255;
+        cell[33] = 0;
+        cell[47] = 0;
+        cell[48] = 0;
+
+        let mut stream = vec![0u8; 1024];
+        for _ in 0..16 {
+            stream.extend_from_slice(&cell);
+        }
+
+        let mut state = ChromatinFFIStateMachine {
+            session_id: 0,
+            hardware_carriage: 0,
+            logical_boundary: 0,
+            current_stride_start: 0,
+            anchor_lhc: 0.0,
+            flags: 0,
+            _pad: [0; 3],
+        };
+        let mut out = [ChromatinChunkBoundary {
+            offset: 0,
+            length: 0,
+            lhc_value: 0.0,
+            is_context_switch: 0,
+        }; 8];
+        let mut cnt = 0usize;
+        let mut cons = 0usize;
+
+        let status = unsafe {
+            chromatin_process_buffer_monolith(
+                25.0,
+                128,
+                8192,
+                0xABCD_1234,
+                stream.as_ptr(),
+                stream.len(),
+                0,
+                &mut state,
+                out.as_mut_ptr(),
+                8,
+                &mut cnt,
+                &mut cons,
+            )
+        };
+
+        assert_eq!(status, ChromatinStatus::Success);
+        assert_eq!(cons, stream.len());
+
+        let total_len: usize = out[..cnt].iter().map(|b| b.length).sum();
+        assert_eq!(total_len, stream.len());
+
+        let switches = out[..cnt].iter().filter(|b| b.is_context_switch == 1).count();
+        #[cfg(target_arch = "x86_64")]
+        assert!(
+            switches >= 1,
+            "Expected x86_64 AVX2 (LHC=25.3125 >= 25.0) to trigger at least 1 context switch"
+        );
+        #[cfg(target_arch = "aarch64")]
+        assert_eq!(
+            switches, 0,
+            "Expected aarch64 NEON (LHC=21.328125 < 25.0) to remain below threshold"
+        );
+    }
 }

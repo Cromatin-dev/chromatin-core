@@ -52,8 +52,7 @@ Stage 2 (LHC)  : ├──► Zstd / LZ4 Compress         │                   
 ```
 ---
 ### Why Chromatin Core? (Engineering & FinOps Impact)
-
-* **40–60% Lower Compute TCO:** Flags repetitive binary noise (`2B–16B` periodic frames, UUIDs, zero-paddings) and uncompressible blobs for a zero-allocation `RawPass` (`memcpy`) bypass before `Zstd`/`LZ4` matchfinders burn CPU cycles on hash collisions, while preventing broken JSON/code splits that inflate LLM token bills by up to 40%.
+* **Up to 31.9% End-to-End Compression CPU Savings:** Flags uncompressible encrypted/compressed blobs and repetitive binary frames (`2B–16B` periodic patterns, UUIDs, zero-paddings) for a zero-allocation `RawPass` (`memcpy`) bypass—or optional lightweight `RLE`/`LZ4` routing—before `Zstd` matchfinders burn CPU cycles, while isolating binary clutter upfront to reduce downstream RAG tokenization overhead.
 * **Zero-Retention & Payload-Agnostic Design:** Unlike NLP splitters or regex parsers, Chromatin Core is silicon-blind to natural language semantics. Operating exclusively on hardware byte-gradient deltas inside CPU registers (`0` heap allocations), it never retains, logs, or parses payload contents—eliminating PII leakage surface at the routing layer.
 * **User-Space Portability (No Special Hardware Required):** Delivers near-memory-bus line rates on standard `x86_64` (AVX2) and `ARM64` (NEON / AWS Graviton) CPUs without kernel drivers or proprietary accelerator cards (such as Intel QAT), while staying `#![no_std]`-ready for SmartNIC / **NVIDIA BlueField-3 DPU** offload.
 
@@ -140,7 +139,7 @@ Measured on 12 dedicated cores of an **Intel Xeon E5-2696 v3** (`x86-64-v3`, AVX
 
 ### End-to-End Kafka + `Zstd` Pipeline Impact (`benchmarks/bench_zstd_e2e.py`)
 
-Measured on **973.00 MiB** (`65,536 × 16 KiB` messages) assembled from `./datasets` (`$CHROMATIN_DATASETS_DIR`: ~57.9% compressible logs/text/XML, ~42.1% high-entropy binary dumps and periodic frames) using native `libzstd` (`level=3`) on **Intel Xeon E5-2696 v3**:
+Measured on **973.00 MiB** (`65,536` messages) assembled from `./datasets` (`$CHROMATIN_DATASETS_DIR`: ~57.9% compressible logs/text/XML, ~42.1% high-entropy binary dumps and periodic frames) using native `libzstd` (`level=3`) on **Intel Xeon E5-2696 v3**:
 
 
 | Concurrency | Blind `Zstd` Only (Wall / Throughput) | `Chromatin RawPass + Zstd` (Wall / Throughput) | Router Overhead | End-to-End Time & CPU Saved | Output Footprint (`Ratio`) |
@@ -159,24 +158,26 @@ To contextualize our single-core C-FFI baselines (**6.54 GB/s** for stateful RAG
 
 > *Scope Note:* Unlike BPE tokenizers or regex splitters that decode UTF-8 and emit token IDs, `chromatin-smart-ingest` acts as an **L1 structural pre-filter** operating on raw byte gradients (`64B` alignment grid). The reference numbers below illustrate the throughput gap when using Chromatin to isolate binary clutter *before* invoking downstream parsers or GPU embedding models:
 
-| Pre-Filter / Chunker / Tokenizer Architecture (Single Haswell-EP Core) | Reference 1T Throughput | Chromatin Speedup (`6.54 GB/s` 1T) |
+
+| Pre-Filter / Chunker / Tokenizer Architecture (Single Haswell-EP Core) | Reference 1T Throughput | Throughput Ratio (`6.54 GB/s` 1T) |
 | :--- | :--- | :--- |
-| **Python Regex Splitters (`LangChain RecursiveCharacterTextSplitter`)** | 0.02 – 0.05 GB/s | **130x – 320x faster** |
-| **Rust BPE Tokenizers (`tiktoken` / `HuggingFace tokenizers`)** | 0.03 – 0.08 GB/s | **80x – 210x faster** |
-| **Compiled Rust Regex / Aho-Corasick Splitters (`text-splitter` / `semchunk`)** | 0.15 – 0.45 GB/s | **14x – 43x faster** |
+| **Python Regex Splitters (`LangChain RecursiveCharacterTextSplitter`)** | 0.02 – 0.05 GB/s | **130x – 320x** |
+| **Rust BPE Tokenizers (`tiktoken` / `HuggingFace tokenizers`)** | 0.03 – 0.08 GB/s | **80x – 210x** |
+| **Compiled Rust Regex / Aho-Corasick Splitters (`text-splitter` / `semchunk`)** | 0.15 – 0.45 GB/s | **14x – 43x** |
 | **Chromatin RAG Structural Chunker (`1T` Python C-FFI, stateful Vector FSM)** | **6.54 GB/s** (measured) | **Baseline** |
 
 #### 2. Stream Ingress Routers & Compressors (Single Core vs. `9.27 GB/s` 1T)
 
-| Ingress / Compression Method (Single Haswell-EP Core) | Reference 1T Throughput | Chromatin Speedup (`9.27 GB/s` 1T) |
+
+| Ingress / Compression Method (Single Haswell-EP Core) | Reference 1T Throughput | Throughput Ratio (`9.27 GB/s` 1T) |
 | :--- | :--- | :--- |
-| **Content Sniffing / Regex (`libmagic` / `file`)** | 0.1 – 0.5 GB/s | **18x – 90x faster** |
-| **Shannon Entropy $H = -\sum_{i} p_i \log_2 p_i$** | 0.3 – 0.8 GB/s | **11x – 30x faster** |
-| **Zstd Compression (levels 1–3) / Gzip** | 0.4 – 1.2 GB/s | **8x – 23x faster** |
-| **Standard `LZ4` Compression (scalar C, default in Kafka/Linux)** | 0.5 – 0.75 GB/s | **12x – 18x faster** |
-| **SIMD-Accelerated `LZ4` Compression (AVX2 / Intel IPP)** | 0.8 – 1.5 GB/s | **6x – 11x faster** |
-| **SIMD JSON Parsing (`simdjson`)** | 2.0 – 3.5 GB/s | **2.6x – 4.6x faster** |
-| **SIMD-Accelerated `LZ4` Decompression** | 4.0 – 5.5 GB/s | **1.7x – 2.3x faster** |
+| **Content Sniffing / Regex (`libmagic` / `file`)** | 0.1 – 0.5 GB/s | **18x – 90x** |
+| **Shannon Entropy $H = -\sum_{i} p_i \log_2 p_i$** | 0.3 – 0.8 GB/s | **11x – 30x** |
+| **Zstd Compression (levels 1–3) / Gzip** | 0.4 – 1.2 GB/s | **8x – 23x** |
+| **Standard `LZ4` Compression (scalar C, default in Kafka/Linux)** | 0.5 – 0.75 GB/s | **12x – 18x** |
+| **SIMD-Accelerated `LZ4` Compression (AVX2 / Intel IPP)** | 0.8 – 1.5 GB/s | **6x – 11x** |
+| **SIMD JSON Parsing (`simdjson`)** | 2.0 – 3.5 GB/s | **2.6x – 4.6x** |
+| **SIMD-Accelerated `LZ4` Decompression** | 4.0 – 5.5 GB/s | **1.7x – 2.3x** |
 | **Chromatin Kafka Demux (`1T` Python C-FFI, full `LHC` scan)** | **9.27 GB/s** (measured) | **Baseline** |
 
 ---
@@ -186,8 +187,7 @@ To contextualize our single-core C-FFI baselines (**6.54 GB/s** for stateful RAG
 Chromatin Core is built to run natively across heterogeneous server fleets (`x86_64` and `ARM64`) while producing consistent chunking and filtering decisions regardless of CPU vendor:
 
 * **Native SIMD Acceleration (`x86_64` AVX2 & `ARM64` NEON):** Both critical hot paths—byte-gradient entropy scoring (`LHC`) and the 5-circuit periodic noise detector (strides `2B, 3B, 4B, 8B, and 16B` UUID)—are implemented directly using hardware vector intrinsics: 256-bit **AVX2** (`vpsadbw` and cross-lane sliding shifts) on Intel/AMD, and 128-bit **NEON** (`vaddlvq_u8` widening reduction without 8-bit overflow) on AWS Graviton and Apple Silicon.
-* **Cross-Architecture Result Parity:** Each SIMD path maintains bit-exact parity with its ISA scalar reference. Because the branchless overlapping tail vector duplicates a single boundary pair at `len - (W + 1)` on vector-aligned lengths (`W = 32` for AVX2, `W = 16` for NEON), cross-ISA `LHC` scores carry an intentional, bounded `<= 255/N` single-pair variance—keeping structural chunk boundaries and periodic-noise bypass decisions consistent across mixed x86 and ARM clusters.
-
+* **Cross-Architecture Result Parity:** Each SIMD path maintains bit-exact parity with its ISA scalar reference. Because the branchless overlapping tail vector duplicates a single boundary pair at `len - (W + 1)` on vector-aligned lengths (`W = 32` for AVX2, `W = 16` for NEON), cross-ISA `LHC` scores carry an intentional, bounded `<= 255/N` variance on single blocks (and up to `<= 255/64 ≈ 3.98` across sixteen 64-byte cells in a `1024B` RAG macro-stride, which can cause slight boundary divergence near threshold edges while keeping periodic-noise bypass decisions identical across x86 and ARM).
 * **Zero-Config Runtime Dispatch:** When compiled with the `std` feature, the binary automatically detects `AVX2` support at runtime on `x86_64` and enables hardware acceleration without requiring target-specific builds. `ARM64` uses native NEON out of the box, while legacy hardware seamlessly falls back to a bit-exact scalar path with zero risk of illegal instruction (`SIGILL`) crashes.
 
 
@@ -197,7 +197,7 @@ Chromatin Core is built to run natively across heterogeneous server fleets (`x86
 
 To run at memory-bus speed, Chromatin Core relies on `unsafe` Rust and hardware SIMD intrinsics—engineered to eliminate the three classic failure modes of high-speed native libraries:
 
-* **Verified by Miri (`0` UB, `0` Leaks, `0` Data Races):** All three crates—including raw pointer arithmetic, lock-free table initialization, and the 40-byte C-ABI state boundary—pass `cargo +nightly miri test`, Rust's official undefined-behavior detector, with zero memory errors or data races.
+* **Verified by Miri (`0` UB, `0` Leaks, `0` Data Races):** Covered execution paths across all three crates—including raw pointer arithmetic, lock-free table initialization, and the 40-byte C-ABI state boundary—pass `cargo +nightly miri test`, Rust's official undefined-behavior detector, with zero memory errors or data races.
 * **Buffer-Overrun Safe on Arbitrary Lengths (`Zero-OOB`):** A common pitfall in SIMD byte-shifting algorithms is reading past the end of an input buffer (`Segfault`) on the final vector load. Chromatin Core bounds its lookahead pass with an overlapping tail vector so the CPU never reads a single byte past `len - 1`—safely accepting unpadded buffers of any arbitrary byte length.
 * **Transactional FFI Isolation (`Hydration / Flush`):** When invoked from Python, Go, or C++, host state is first unpacked into stack-local Rust variables, processed inside a `std::panic::catch_unwind` safety dome without mutating host memory in place, and committed back atomically only on success. Even if an internal fault occurs, the calling host process will never suffer corrupted state or a hard crash.
 
