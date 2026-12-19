@@ -46,7 +46,7 @@ Output Cuts  : [     Chunk #0: Text / Logs    ] ✂️ [  Chunk #1 Binary  ] ✂
 On its own, the byte-gradient `LHC` metric catches high-entropy chaos (encryption, archives) but is blind to low-gradient repetitive patterns (zero-fills, alignment paddings, duplicated `UUID`s). To close this blind spot, the Kafka Spoke puts a fast 3-point autocorrelator guard (`192B` sampled past the `+32B` header) in front of the `LHC` engine—diverting periodic noise straight to `RawPass` before running full SIMD gradient scoring on the remaining messages:
 
 ```text
-Kafka Batch   :  [ msg #1: JSON Logs (LHC ~28) ]  [ msg #2: UUID / Zero-Pad (16B) ]  [ msg #3: Encrypted/ZIP (LHC ~128) ]
+Kafka Batch   :  [ msg #1: JSON Logs (LHC ~28) ]  [ msg #2: UUID / Zero-Pad (16B) ]  [ msg #3: Encrypted/ZIP (LHC ~85) ]
 Stage 1 (Guard):  pass to Stage 2                 ├──► RawPass (periodic guard)       pass to Stage 2
 Stage 2 (LHC)  : ├──► Zstd / LZ4 Compress         │                                  ├──► RawPass (LHC >= threshold)
 ```
@@ -54,7 +54,7 @@ Stage 2 (LHC)  : ├──► Zstd / LZ4 Compress         │                   
 ### Why Chromatin Core? (Engineering & FinOps Impact)
 
 * **40–60% Lower Compute TCO:** Flags repetitive binary noise (`2B–16B` periodic frames, UUIDs, zero-paddings) and uncompressible blobs for a zero-allocation `RawPass` (`memcpy`) bypass before `Zstd`/`LZ4` matchfinders burn CPU cycles on hash collisions, while preventing broken JSON/code splits that inflate LLM token bills by up to 40%.
-* **Zero-Knowledge PII Privacy (`GDPR` / `HIPAA` / `SOC 2` Safe):** Unlike NLP splitters or regex parsers, Chromatin Core is silicon-blind to natural language semantics. Operating exclusively on hardware byte-gradient deltas inside CPU registers (`0` heap allocations), it never retains, logs, or parses payload contents—eliminating PII leakage surface at the routing layer.
+* **Zero-Retention & Payload-Agnostic Design:** Unlike NLP splitters or regex parsers, Chromatin Core is silicon-blind to natural language semantics. Operating exclusively on hardware byte-gradient deltas inside CPU registers (`0` heap allocations), it never retains, logs, or parses payload contents—eliminating PII leakage surface at the routing layer.
 * **User-Space Portability (No Special Hardware Required):** Delivers near-memory-bus line rates on standard `x86_64` (AVX2) and `ARM64` (NEON / AWS Graviton) CPUs without kernel drivers or proprietary accelerator cards (such as Intel QAT), while staying `#![no_std]`-ready for SmartNIC / **NVIDIA BlueField-3 DPU** offload.
 
 
@@ -155,9 +155,11 @@ Measured on **973.00 MiB** (`65,536 × 16 KiB` messages) assembled from `./datas
 
 To contextualize our single-core C-FFI baselines (**6.54 GB/s** for stateful RAG chunking and **9.27 GB/s** for worst-case full-scan Kafka demultiplexing on Intel Xeon E5-2696 v3 / Haswell-EP), the tables below list established industry reference throughput ranges that standard chunkers, tokenizers, and ingress tools achieve on a single core of comparable Haswell-EP hardware under similar mixed-corpus conditions:
 
-#### 1. Structural RAG Chunkers & Tokenizers (Single Core vs. `6.54 GB/s` 1T)
+#### 1. Structural Pre-Filtering vs. Full Tokenization & Regex Splitting (Single Core vs. `6.54 GB/s` 1T)
 
-| Chunker / Tokenizer Architecture (Single Haswell-EP Core) | Reference 1T Throughput | Chromatin Speedup (`6.54 GB/s` 1T) |
+> *Scope Note:* Unlike BPE tokenizers or regex splitters that decode UTF-8 and emit token IDs, `chromatin-smart-ingest` acts as an **L1 structural pre-filter** operating on raw byte gradients (`64B` alignment grid). The reference numbers below illustrate the throughput gap when using Chromatin to isolate binary clutter *before* invoking downstream parsers or GPU embedding models:
+
+| Pre-Filter / Chunker / Tokenizer Architecture (Single Haswell-EP Core) | Reference 1T Throughput | Chromatin Speedup (`6.54 GB/s` 1T) |
 | :--- | :--- | :--- |
 | **Python Regex Splitters (`LangChain RecursiveCharacterTextSplitter`)** | 0.02 – 0.05 GB/s | **130x – 320x faster** |
 | **Rust BPE Tokenizers (`tiktoken` / `HuggingFace tokenizers`)** | 0.03 – 0.08 GB/s | **80x – 210x faster** |
@@ -184,7 +186,7 @@ To contextualize our single-core C-FFI baselines (**6.54 GB/s** for stateful RAG
 Chromatin Core is built to run natively across heterogeneous server fleets (`x86_64` and `ARM64`) while producing consistent chunking and filtering decisions regardless of CPU vendor:
 
 * **Native SIMD Acceleration (`x86_64` AVX2 & `ARM64` NEON):** Both critical hot paths—byte-gradient entropy scoring (`LHC`) and the 5-circuit periodic noise detector (strides `2B, 3B, 4B, 8B, and 16B` UUID)—are implemented directly using hardware vector intrinsics: 256-bit **AVX2** (`vpsadbw` and cross-lane sliding shifts) on Intel/AMD, and 128-bit **NEON** (`vaddlvq_u8` widening reduction without 8-bit overflow) on AWS Graviton and Apple Silicon.
-* **Cross-Architecture Result Parity:** Each SIMD path maintains bit-exact parity with its ISA scalar reference. Because the branchless overlapping tail vector duplicates a single boundary pair at `len - (W + 1)` on vector-aligned lengths (`W = 32` for AVX2, `W = 16` for NEON), cross-ISA `LHC` scores carry an intentional, bounded `<= 1/N` single-pair variance—keeping structural chunk boundaries and periodic-noise bypass decisions consistent across mixed x86 and ARM clusters.
+* **Cross-Architecture Result Parity:** Each SIMD path maintains bit-exact parity with its ISA scalar reference. Because the branchless overlapping tail vector duplicates a single boundary pair at `len - (W + 1)` on vector-aligned lengths (`W = 32` for AVX2, `W = 16` for NEON), cross-ISA `LHC` scores carry an intentional, bounded `<= 255/N` single-pair variance—keeping structural chunk boundaries and periodic-noise bypass decisions consistent across mixed x86 and ARM clusters.
 
 * **Zero-Config Runtime Dispatch:** When compiled with the `std` feature, the binary automatically detects `AVX2` support at runtime on `x86_64` and enables hardware acceleration without requiring target-specific builds. `ARM64` uses native NEON out of the box, while legacy hardware seamlessly falls back to a bit-exact scalar path with zero risk of illegal instruction (`SIGILL`) crashes.
 
@@ -273,7 +275,7 @@ Total Stream  : 12,262 B -> Split into 3 chunks:
   msg_id=1000 | micro_packet (<1024B)  ( 320 B) | LHC=  0.00 -> COMPRESS (Zstd/LZ4)
   msg_id=1001 | structured_json_logs   (3584 B) | LHC= 27.69 -> COMPRESS (Zstd/LZ4)
   msg_id=1002 | periodic_uuid_noise    (4128 B) | LHC=255.00 -> RawPass (SKIP ZSTD/LZ4)
-  msg_id=1003 | encrypted_random_blob  (4096 B) | LHC=127.93 -> RawPass (SKIP ZSTD/LZ4)
+  msg_id=1003 | encrypted_random_blob  (4096 B) | LHC=85.24 -> RawPass (SKIP ZSTD/LZ4)
 ```
 
 ### 1. Structural RAG Chunking (`ChromatinChunker`)

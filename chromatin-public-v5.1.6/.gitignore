@@ -2,6 +2,7 @@
 **/*.so
 **/*.rlib
 datasets/
+Cargo.lock
 __pycache__/
 *.pyc
 .DS_Store

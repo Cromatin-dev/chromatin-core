@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import random
 import sys
 from pathlib import Path
 
@@ -249,7 +250,7 @@ def demo_kafka_demux_router(lib_path: Path) -> None:
         ),
         (
             "encrypted_random_blob",
-            bytes(((i * 131 + 17) & 0xFF) for i in range(4096)),
+            random.Random(42).randbytes(4096),
         ),
     ]
 

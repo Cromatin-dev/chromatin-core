@@ -140,7 +140,7 @@ impl ChromatinFFIStateMachine {
 
 }
 
-/// Processes an input byte buffer through the two-phase Vector FSM to detect semantic chunk boundaries.
+/// Processes an input byte buffer through the two-phase Vector FSM to detect structural chunk boundaries.
 ///
 /// # C-ABI BufferOverflow & Re-entrancy Contract (CRITICAL)
 /// - If this function returns `ChromatinStatus::BufferOverflow`:
@@ -405,7 +405,7 @@ pub unsafe extern "C" fn chromatin_process_buffer_monolith(
                                 (stride_start + offset_carriage).saturating_sub(64);
                             let candidate_len = chunk_cut_point.saturating_sub(chunk_start);
  
-                            // Priority 1: Semantic context switch takes precedence over max_chunk_size
+                            // Priority 1: Structural context switch takes precedence over max_chunk_size
 
                             if delta >= rust_config.delta_threshold
                                 && candidate_len >= rust_config.min_chunk_size    
@@ -426,7 +426,7 @@ pub unsafe extern "C" fn chromatin_process_buffer_monolith(
                                 break;
                             }                            
                         }
-                        // Priority 2: Hard max_chunk_size cap if no semantic rupture fired on this step
+                        // Priority 2: Hard max_chunk_size cap if no structural rupture fired on this step
                         let cell_end = stride_start + offset_carriage;
                         let in_flight_len = cell_end.saturating_sub(chunk_start);
                         if in_flight_len > 0 && in_flight_len + 64 > rust_config.max_chunk_size {
@@ -543,10 +543,17 @@ mod tests {
 
     #[test]
     fn test_fsm_reentrant_overflow_and_exact_eof() {
+        // 1. Segment 1: 4096 bytes of uniform text ('A', LHC = 0.0)
         let mut data = vec![b'A'; 4096];
-        for (i, b) in data.iter_mut().enumerate().skip(4096).take(4096) {
-            *b = ((i * 131 + 17) & 0xFF) as u8;
+
+        // 2. Segment 2: 4096 bytes of high-entropy pseudo-random stream (LHC ~ 85.3)
+        let mut seed: u32 = 0x1234_5678;
+        for _ in 0..4096 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            data.push((seed >> 24) as u8);
         }
+
+        // 3. Segment 3: 4096 bytes of uniform text ('B', LHC = 0.0)
         data.extend(std::iter::repeat(b'B').take(4096));
 
         let mut state = ChromatinFFIStateMachine {
@@ -571,6 +578,7 @@ mod tests {
         let mut total_covered = 0usize;
         let mut prev_end = 0usize;
         let mut loops = 0usize;
+        let mut context_switches = 0usize;
 
         loop {
             loops += 1;
@@ -579,7 +587,7 @@ mod tests {
                 chromatin_process_buffer_monolith(
                     25.0,
                     128,
-                    4096,
+                    8192,
                     0xDEAD_BEEF,
                     data.as_ptr(),
                     data.len(),
@@ -594,7 +602,10 @@ mod tests {
 
             for item in &out_splits[..out_count] {
                 assert_eq!(item.offset, prev_end, "Gap or overlap detected");
-                assert!(item.length > 0 && item.length <= 4096);
+                assert!(item.length > 0 && item.length <= 8192);
+                if item.is_context_switch == 1 {
+                    context_switches += 1;
+                }
                 prev_end += item.length;
                 total_covered += item.length;
             }
@@ -607,8 +618,14 @@ mod tests {
 
         assert_eq!(total_covered, data.len());
         assert_eq!(out_consumed, data.len());
+        assert!(
+            context_switches >= 2,
+            "Expected at least 2 context switches (Text -> Binary -> Text), got {}",
+            context_switches
+        );
         assert_ne!(state.flags & ChromatinFFIStateMachine::FLAG_EOF_FINALIZED, 0);
     }
+
 
     #[test]
     fn test_session_mismatch_and_phase0_guards() {

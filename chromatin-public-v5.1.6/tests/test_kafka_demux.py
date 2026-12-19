@@ -111,6 +111,7 @@ def collect_demux_cases(lib_path: str | None = None) -> tuple[bool, list[dict], 
         "rgb24_unaligned_telemetry": realistic["rgb24_unaligned_telemetry"],               # bypass = 1 (33B hdr + 3B RGB)
         "tsv_access_logs":           realistic["tsv_access_logs"],                         # bypass = 0 (structured TSV)
         "high_entropy_random":       bytes(((i * 131 + 17) ^ (i >> 3)) & 0xFF for i in range(4096)),  # bypass = 1 (LHC >= 80.0)
+        "periodic_256b_high_lhc":    bytes(((i * 131 + 17) & 0xFF) for i in range(4096)),  # bypass = 1 via LHC (~127.93), >16B period
     }
 
     expected_bypass = {
@@ -129,6 +130,7 @@ def collect_demux_cases(lib_path: str | None = None) -> tuple[bool, list[dict], 
         "rgb24_unaligned_telemetry": 1,
         "tsv_access_logs": 0,
         "high_entropy_random": 1,
+        "periodic_256b_high_lhc": 1,
     }
 
     n = len(payloads)
@@ -180,7 +182,7 @@ def collect_demux_cases(lib_path: str | None = None) -> tuple[bool, list[dict], 
         ok = (r.msg_id == 1000 + idx) and (r.is_binary_bypass == expected_bypass[name])
         if name == "micro_packet_512B":
             ok = ok and (r.lhc_value == 0.0)
-        elif name == "high_entropy_random":
+        elif name in ("high_entropy_random", "periodic_256b_high_lhc"):
             ok = ok and (80.0 <= r.lhc_value < 255.0)
         checks.append({
             "case": name,
@@ -268,7 +270,10 @@ def test_demux_tsv_access_logs_passthrough():
 
 def test_demux_high_entropy_lhc_threshold():
     _assert_demux_case("high_entropy_random")
+    
 
+def test_demux_periodic_256b_high_lhc_counterexample():
+    _assert_demux_case("periodic_256b_high_lhc")
 
 # ==============================================================================
 # STANDALONE CLI RUNNER (INCLUDES 800 MiB THROUGHPUT PROBE)

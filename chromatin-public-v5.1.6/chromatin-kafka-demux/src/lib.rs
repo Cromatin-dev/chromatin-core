@@ -109,6 +109,7 @@ unsafe fn chromatin_check_message_periodicity_three_point(
 }
 
 /// 100% branchless 5-circuit auto-correlation for ARM64 NEON (strides: 2, 3, 4, 8, 16 bytes).
+/// Uses identical 24-byte (>= 19/24) and 32-byte (>= 25/32) thresholds as AVX2 for cross-ISA parity.
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 unsafe fn evaluate_stride_periodicity_neon(window_ptr: *const u8) -> u32 {
     use core::arch::aarch64::*;
@@ -120,31 +121,36 @@ unsafe fn evaluate_stride_periodicity_neon(window_ptr: *const u8) -> u32 {
     let v1 = vld1q_u8(window_ptr.add(16));
     let v2 = vld1q_u8(window_ptr.add(32));
 
-    // Evaluates sliding byte equality across a 32-byte span (v0..v1 vs shifted window).
-    // vceqq_u8 yields 0xFF on match and 0x00 on mismatch; logical right shift by 7 normalizes
-    // lane values to 1/0 for single-instruction horizontal reduction via vaddvq_u8.
-    macro_rules! count_matches_32b {
+    // Mask out upper 8 bytes of the second 128-bit lane so strides 2, 3, 4, 8 evaluate
+    // the exact same 24-byte window [0..23] as AVX2 (`bitmask & 0x00FFFFFF`).
+    const MASK_24B_HI: [u8; 16] =[
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+    let mask_hi = vld1q_u8(MASK_24B_HI.as_ptr());
+
+    macro_rules! count_matches_24b {
         ($shift:expr) => {{
             let s_lo = vextq_u8::<$shift>(v0, v1);
             let s_hi = vextq_u8::<$shift>(v1, v2);
             let eq_lo = vshrq_n_u8::<7>(vceqq_u8(v0, s_lo));
-            let eq_hi = vshrq_n_u8::<7>(vceqq_u8(v1, s_hi));
+            let eq_hi = vandq_u8(vshrq_n_u8::<7>(vceqq_u8(v1, s_hi)), mask_hi);
             (vaddvq_u8(eq_lo) + vaddvq_u8(eq_hi)) as u32
         }};
     }
 
-    // Stride circuits 2, 3, 4, and 8 bytes (max 32 matches; >= 25/32 matches >= 19/24 AVX2 ratio)
-    let m2 = count_matches_32b!(2);
-    let m3 = count_matches_32b!(3);
-    let m4 = count_matches_32b!(4);
-    let m8 = count_matches_32b!(8);
+    // Stride circuits 2, 3, 4, and 8 bytes: exact >= 19/24 parity with AVX2
+    let m2 = count_matches_24b!(2);
+    let m3 = count_matches_24b!(3);
+    let m4 = count_matches_24b!(4);
+    let m8 = count_matches_24b!(8);
 
-    // 16-byte stride circuit: verifies a 3-block 128-bit chain over 48 bytes (v0 == v1 and v1 == v2)
+    // 16-byte stride circuit: full 32-byte comparison (v0 == v1 and v1 == v2), exact >= 25/32 parity
     let eq_16_lo = vshrq_n_u8::<7>(vceqq_u8(v0, v1));
     let eq_16_hi = vshrq_n_u8::<7>(vceqq_u8(v1, v2));
     let m16 = (vaddvq_u8(eq_16_lo) + vaddvq_u8(eq_16_hi)) as u32;
 
-    if m2 >= 25 || m3 >= 25 || m4 >= 25 || m8 >= 25 || m16 >= 25 {
+    if m2 >= 19 || m3 >= 19 || m4 >= 19 || m8 >= 19 || m16 >= 25 {
         1
     } else {
         0
@@ -252,7 +258,7 @@ pub unsafe extern "C" fn chromatin_demux_process_batch(
             let lhc_val: f32;
             let is_bypass: u8;
             
-            // AUTOMATIC MICRO-PACKET BYPASS (len < 1024) Enforcing 0 CPU cycles processing
+            // AUTOMATIC MICRO-PACKET BYPASS (len < 1024): skips payload scanning
             if msg.data_len < 1024 {
                 lhc_val = 0.0;
                 is_bypass = 0; 

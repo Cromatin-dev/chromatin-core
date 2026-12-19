@@ -16,9 +16,9 @@ compile_error!("Features `rag` and `kafka` are mutually exclusive. Enable strict
 // LHC is a fast heuristic structural-roughness metric, not a cryptographic digest.
 // To execute 100% branchless SIMD on vector-aligned lengths (`len % W == 0`), the
 // overlapping tail vector duplicates 1 boundary pair at `len - (W + 1)` (offset 33
-// for AVX2, 17 for NEON, 65 for future AVX-512). This bounded <= 1/N single-pair
+// for AVX2, 17 for NEON, 65 for future AVX-512). This bounded <= 255/N single-pair
 // variance is intentional: it guarantees bit-exact scalar parity per ISA while
-// keeping semantic chunk segmentation invariant across heterogeneous CPU architectures.
+// keeping structural chunk segmentation invariant across heterogeneous CPU architectures.
 
 
 #[cfg(not(any(feature = "rag", feature = "kafka")))]
@@ -84,7 +84,7 @@ pub fn calculate_lhc_raw(data: &[u8]) -> (u64, f32, LhcEnginePath) {
 
     // Unified normalization circuit with target directives for LLVM:
     
-    // RAG CONFIGURATION: Activated for semantic AI chunker. Includes L1-LUT addressing
+    // RAG CONFIGURATION: Activated for structural pre-chunker. Includes L1-LUT addressing
     #[cfg(feature = "rag")]
     let lhc_value = if len <= 1024 {
         let lut = lut::get_chromatin_lut();
