@@ -43,15 +43,7 @@ class ZstdEngine:
         self._libzstd = None
         self._max_msg_size = max_msg_size
 
-        try:
-            import zstandard as zstd  # type: ignore[import-not-found]
-
-            self._py_zstd = zstd
-            self._backend_name = f"python-zstandard (level={self.level})"
-            return
-        except ImportError:
-            pass
-
+        # Prefer zero-copy native `libzstd` via ctypes first to avoid per-message buffer copies
         lib_name = ctypes.util.find_library("zstd")
         candidates = [lib_name] if lib_name else []
         candidates.extend(
@@ -86,10 +78,20 @@ class ZstdEngine:
             except OSError:
                 continue
 
+        try:
+            import zstandard as zstd  # type: ignore[import-not-found]
+
+            self._py_zstd = zstd
+            self._backend_name = f"python-zstandard (level={self.level})"
+            return
+        except ImportError:
+            pass
+
         raise RuntimeError(
-            "Neither Python `zstandard` (`pip install zstandard`) nor system `libzstd` "
+            "Neither system `libzstd` nor Python `zstandard` (`pip install zstandard`) "
             "was found on this host."
         )
+
 
     def compress_ptr(
         self, src_ptr: int, src_len: int, dst_buf: ctypes.Array[ctypes.c_char], dst_cap: int

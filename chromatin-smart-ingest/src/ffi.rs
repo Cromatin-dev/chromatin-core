@@ -193,34 +193,33 @@ pub unsafe extern "C" fn chromatin_process_buffer_monolith(
         return ChromatinStatus::InvalidParameters;
     }
 
-    *out_splits_count = 0;
-    *out_consumed_bytes = start_analysis_offset;
+    std::ptr::write(out_splits_count, 0);
+    std::ptr::write(out_consumed_bytes, start_analysis_offset);
 
-    let state_host = &mut *state_ptr;
+    let mut state_snapshot = std::ptr::read(state_ptr);
 
-    if (state_host.flags & ChromatinFFIStateMachine::FLAG_STATE_VALID) == 0 {
-        state_host.session_id = incoming_session_id;
-        state_host.flags = ChromatinFFIStateMachine::FLAG_STATE_VALID;
-        state_host.current_stride_start = start_analysis_offset;
-        state_host.logical_boundary = start_analysis_offset;
-        state_host.hardware_carriage = 0;
-        state_host.anchor_lhc = -1.0;       
-    } else if state_host.session_id != incoming_session_id {
+    if (state_snapshot.flags & ChromatinFFIStateMachine::FLAG_STATE_VALID) == 0 {
+        state_snapshot.session_id = incoming_session_id;
+        state_snapshot.flags = ChromatinFFIStateMachine::FLAG_STATE_VALID;
+        state_snapshot.current_stride_start = start_analysis_offset;
+        state_snapshot.logical_boundary = start_analysis_offset;
+        state_snapshot.hardware_carriage = 0;
+        state_snapshot.anchor_lhc = -1.0;
+    } else if state_snapshot.session_id != incoming_session_id {
         return ChromatinStatus::InvalidStateMismatch;
     }
 
-    if (state_host.flags & ChromatinFFIStateMachine::FLAG_EOF_FINALIZED) != 0
-    {
-        *out_consumed_bytes = state_host.logical_boundary;
+    if (state_snapshot.flags & ChromatinFFIStateMachine::FLAG_EOF_FINALIZED) != 0 {
+        std::ptr::write(out_consumed_bytes, state_snapshot.logical_boundary);
         return ChromatinStatus::Success;
     }
 
     // Validate hydrated state invariants before entering Phase 1
-    if state_host.current_stride_start.saturating_add(state_host.hardware_carriage) > total_data_len
-        || state_host.logical_boundary
-            > state_host.current_stride_start.saturating_add(state_host.hardware_carriage)
-        || state_host.hardware_carriage >= 1024
-        || state_host.hardware_carriage % 64 != 0
+    if state_snapshot.current_stride_start.saturating_add(state_snapshot.hardware_carriage) > total_data_len
+        || state_snapshot.logical_boundary
+            > state_snapshot.current_stride_start.saturating_add(state_snapshot.hardware_carriage)
+        || state_snapshot.hardware_carriage >= 1024
+        || state_snapshot.hardware_carriage % 64 != 0
     {
         return ChromatinStatus::InvalidParameters;
     }
@@ -234,7 +233,7 @@ pub unsafe extern "C" fn chromatin_process_buffer_monolith(
         mut is_anchor_defined,
         mut eof_finalized,
         mut active_state,
-    } = state_host.hydrate();
+    } = state_snapshot.hydrate();
 
     let rust_config = ChunkerConfig {
         delta_threshold: config_delta_threshold,
@@ -515,11 +514,10 @@ pub unsafe extern "C" fn chromatin_process_buffer_monolith(
                     std::ptr::write(out_splits_ptr.add(i), local_splits_buffer[i]);
                 }
 
-                *out_splits_count = safe_flush_limit;
-                *out_consumed_bytes = chunk_start;
+                std::ptr::write(out_splits_count, safe_flush_limit);
+                std::ptr::write(out_consumed_bytes, chunk_start);
 
-                let state_host_mut = &mut *state_ptr;
-                state_host_mut.flush(&LocalFsmContext {
+                state_snapshot.flush(&LocalFsmContext {
                     stride_start,
                     chunk_start,
                     offset_carriage,
@@ -528,8 +526,7 @@ pub unsafe extern "C" fn chromatin_process_buffer_monolith(
                     eof_finalized,
                     active_state,
                 });
-
-
+                std::ptr::write(state_ptr, state_snapshot);
             }
             status
         }
@@ -738,6 +735,63 @@ mod tests {
         assert_eq!(
             switches, 0,
             "Expected aarch64 NEON (LHC=21.328125 < 25.0) to remain below threshold"
-        );
+        );        
     }
+    #[test]
+    fn test_miri_uninit_c_abi_out_buffers() {
+        use std::mem::MaybeUninit;
+
+        let mut data = vec![b'A'; 2048];
+        let mut seed: u32 = 0x9E37_79B9;
+        for _ in 0..2048 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            data.push((seed >> 24) as u8);
+        }
+
+        let mut state = ChromatinFFIStateMachine {
+            session_id: 0,
+            hardware_carriage: 0,
+            logical_boundary: 0,
+            current_stride_start: 0,
+            anchor_lhc: 0.0,
+            flags: 0,
+            _pad: [0; 3],
+        };
+
+        // Pass genuinely uninitialized C-style stack buffers to verify ptr::write safety under Miri
+        let mut out_splits = [MaybeUninit::<ChromatinChunkBoundary>::uninit(); 4];
+        let mut out_count = MaybeUninit::<usize>::uninit();
+        let mut out_consumed = MaybeUninit::<usize>::uninit();
+
+        let status = unsafe {
+            chromatin_process_buffer_monolith(
+                25.0,
+                128,
+                8192,
+                0xCAFE_BABE,
+                data.as_ptr(),
+                data.len(),
+                0,
+                &mut state,
+                out_splits.as_mut_ptr() as *mut ChromatinChunkBoundary,
+                4,
+                out_count.as_mut_ptr(),
+                out_consumed.as_mut_ptr(),
+            )
+        };
+
+        assert_eq!(status, ChromatinStatus::Success);
+        let count = unsafe { out_count.assume_init() };
+        let consumed = unsafe { out_consumed.assume_init() };
+        assert!(count >= 2);
+        assert_eq!(consumed, data.len());
+
+        let mut total_len = 0usize;
+        for i in 0..count {
+            let item = unsafe { out_splits[i].assume_init() };
+            total_len += item.length;
+        }
+        assert_eq!(total_len, data.len());
+    }
+
 }

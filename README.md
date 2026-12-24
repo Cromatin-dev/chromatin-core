@@ -7,6 +7,7 @@
 [![SIMD: AVX2 & NEON](https://img.shields.io/badge/SIMD-AVX2_%26_NEON-blueviolet.svg)](#hardware-acceleration--simd-parity)
 [![CI](https://github.com/Cromatin-dev/chromatin-core/actions/workflows/ci.yml/badge.svg)](https://github.com/Cromatin-dev/chromatin-core/actions/workflows/ci.yml)
 
+> **License Note:** Free for internal production use and research; a commercial license is only required to embed the engine into commercial database/streaming products or offer it as a hosted SaaS/PaaS service (converts to **Apache 2.0** on **Dec 1, 2030**). See [LICENSE.md](LICENSE.md).
 
 **Chromatin Core** is a high-speed, zero-allocation **Entropy Router** and in-memory stream separator written in Rust. Combining hardware vector instructions (SIMD) with a bionic principle inspired by nature, it analyzes raw byte gradients directly inside the CPU cache—without tokenization or regular expressions. On a single core via Python C-FFI, it delivers a sustained baseline of **6.54 GB/s** for structural RAG pre-chunking and **9.27 GB/s** for full-scan Kafka stream routing (scaling on 12 cores up to **49.58 GB/s** for RAG and reaching **121.67–165.54 GB/s** peak throughput for Kafka on periodic binary noise).
 
@@ -377,6 +378,7 @@ In `chromatin-lhc/src/lut.rs`, the 4 KB (`1025 × f32`) reciprocal lookup table 
 * **`v5.1.6` (Current):** User-space engine (`x86_64` AVX2 & `ARM64` NEON), discrete `1024B`/`64B` Vector FSM, 5-circuit branchless periodic noise autocorrelator, strict 40-byte C-ABI state contract, zero-dependency Python SDK (`sdk/chromatin-py` with `py.typed`), and full `Miri` memory-safety verification (`0 UB`).
 * **`Q1 2027` — Pre-Built Wheels & Go SDK:** Pre-built PyPI binary wheels (`manylinux` / `macOS arm64`) and an idiomatic Go (`cgo`) ring-buffer wrapper.
 * **`2027` — `x86_64-v4` (AVX-512) & Pure `panic = "abort"` Trajectory:** Folding 64-byte `SigmaFactor` micro-steps into single 512-bit `ZMM` registers (`_mm512_sad_epu8`) to saturate modern multi-channel DDR5 memory buses, alongside an optional end-to-end `panic = "abort"` build profile with panic-free assembly gating for ultra-low-latency edge deployments.
+* **Adaptive Tiered Compression (`Zstd` / `LZ4` / `RawPass`):** Reference dispatcher routing structured payloads (`LHC < 80`) to `Zstd`, periodic frames (`LHC = 255.0`) to lightweight `LZ4/RLE`, and high-entropy chaos (`80 ≤ LHC < 255`) to `RawPass` to eliminate the `+12.5%` storage delta on periodic streams while preserving ~30% CPU savings.
 * **`2028` — Edge & SmartNIC Offload:** Compiling the bare-metal `#![no_std]` core directly into **NVIDIA BlueField-3 DPU** firmware to filter binary and periodic noise before data crosses the host PCIe bus.
 
 

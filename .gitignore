@@ -1,14 +1,25 @@
-**/target/
-**/*.so
-**/*.rlib
-datasets/
+# Build artifacts & lockfiles
+target/
 Cargo.lock
-__pycache__/
-*.pyc
-.DS_Store
-.vscode/
+*.so
 *.dylib
 *.dll
-.pytest_cache/
+*.a
+*.rlib
+
+# Python & virtual environments
 .venv/
 venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local benchmark datasets & IDE files
+datasets/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
