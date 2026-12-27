@@ -203,16 +203,19 @@ To run at memory-bus speed, Chromatin Core relies on `unsafe` Rust and hardware 
 * **Transactional FFI Isolation (`Hydration / Flush`):** When invoked from Python, Go, or C++, host state is first unpacked into stack-local Rust variables, processed inside a `std::panic::catch_unwind` safety dome without mutating host memory in place, and committed back atomically only on success. Even if an internal fault occurs, the calling host process will never suffer corrupted state or a hard crash.
 
 ---
-
 ## 🚀 Quick Start
 
-### Supported Platforms & Prerequisites
+### Pre-Built Binaries & Python Wheel (Zero-Compile)
+Pre-built C-ABI archives (`chromatin-core-v*-linux-x86_64.tar.gz` and `chromatin-core-v*-macos-arm64.tar.gz` bundling `.so`/`.dylib` + `include/chromatin.h`) and the pure-Python SDK wheel (`chromatin_core-*-py3-none-any.whl`) are available on the **[GitHub Releases](https://github.com/Cromatin-dev/chromatin-core/releases)** page.
+
+### Supported Platforms & Prerequisites (Building from Source)
 * **OS & Architecture:** 64-bit **Linux** or **macOS** (`x86_64` or `ARM64` / Apple Silicon; **Windows** supported via **WSL2**)
 * **Rust Toolchain:** `1.75+` (`cargo`)
 * **Python:** `3.10+` with `pytest` (for C-ABI layout gates and stateful FSM integration tests)
 * **Build & Fetch Utilities:** `bash`, `make`, C-compatible linker (`cc` / `gcc` / `clang`), plus `curl` (or `wget`), `unzip`, and `tar` (for optional corpus downloads)
 
 ### Build, Test & Benchmark (Zero-Download Out of the Box)
+
 No external datasets are required to verify or benchmark Chromatin Core: when no dataset files are present on disk, both the Rust (`64 MiB`) and Python (`256 MiB`) benchmarks automatically fall back to a deterministic in-memory synthetic stream.
 
 ```bash
@@ -236,6 +239,9 @@ make bench
 
 # 7. Run end-to-end Python C-FFI throughput benchmark (uses built-in 256 MiB synthetic mix, no downloads needed)
 make bench-py
+
+# 8. Run cross-architecture Roofline core-scaling benchmark (1T..NT, NUMA first-touch + OOM guard)
+python3 benchmarks/bench_scaling.py
 ```
 
 ### Optional: Reproducing Benchmarks on Real-World Corpora
@@ -316,12 +322,14 @@ chromatin-core/
 │   └── chromatin-lhc/
 ├── chromatin-smart-ingest/     # SPOKE 1: Stateful RAG chunker (cdylib, panic = "unwind", 40B C-ABI)
 ├── chromatin-kafka-demux/      # SPOKE 2: High-load Kafka router (cdylib, AVX2 + NEON autocorrelator)
+├── include/                    # Public C-ABI header (`chromatin.h`) with compile-time layout assertions
 ├── sdk/
 │   └── chromatin-py/           # Zero-dependency Python C-FFI wrapper (`py.typed` included)
 ├── examples/                   # Runnable 30-second C-FFI quickstart demo (quickstart.py)
 ├── tests/                      # C-ABI layout gates, stateful FSM, SDK & periodicity test suites
-├── benchmarks/                 # Self-contained corpus throughput benchmarks
+├── benchmarks/                 # Self-contained corpus throughput, Zstd E2E & Roofline scaling benchmarks
 └── scripts/                    # Benchmark dataset fetcher (fetch_datasets.sh)
+
 ```
 ---
 ## 📐 C-ABI Contract Reference
@@ -375,11 +383,12 @@ In `chromatin-lhc/src/lut.rs`, the 4 KB (`1025 × f32`) reciprocal lookup table 
 ---
 ## 🗺️ Roadmap
 
-* **`v5.1.6` (Current):** User-space engine (`x86_64` AVX2 & `ARM64` NEON), discrete `1024B`/`64B` Vector FSM, 5-circuit branchless periodic noise autocorrelator, strict 40-byte C-ABI state contract, zero-dependency Python SDK (`sdk/chromatin-py` with `py.typed`), and full `Miri` memory-safety verification (`0 UB`).
-* **`Q1 2027` — Pre-Built Wheels & Go SDK:** Pre-built PyPI binary wheels (`manylinux` / `macOS arm64`) and an idiomatic Go (`cgo`) ring-buffer wrapper.
-* **`2027` — `x86_64-v4` (AVX-512) & Pure `panic = "abort"` Trajectory:** Folding 64-byte `SigmaFactor` micro-steps into single 512-bit `ZMM` registers (`_mm512_sad_epu8`) to saturate modern multi-channel DDR5 memory buses, alongside an optional end-to-end `panic = "abort"` build profile with panic-free assembly gating for ultra-low-latency edge deployments.
-* **Adaptive Tiered Compression (`Zstd` / `LZ4` / `RawPass`):** Reference dispatcher routing structured payloads (`LHC < 80`) to `Zstd`, periodic frames (`LHC = 255.0`) to lightweight `LZ4/RLE`, and high-entropy chaos (`80 ≤ LHC < 255`) to `RawPass` to eliminate the `+12.5%` storage delta on periodic streams while preserving ~30% CPU savings.
+* **`v5.1.6` (Current):** User-space engine (`x86_64` AVX2 & `ARM64` NEON), discrete `1024B`/`64B` Vector FSM, 5-circuit branchless periodic noise autocorrelator, strict 40-byte C-ABI state contract (`include/chromatin.h`), zero-dependency Python SDK (`sdk/chromatin-py` with `py.typed`), cross-architecture Roofline benchmark (`benchmarks/bench_scaling.py`), and full `Miri` memory-safety verification (`0 UB`).
+* **`Q1 2027` — Observability Filter (`Fluent Bit`) & Go SDK (`cgo`):** Native C filter plugin for **Fluent Bit** (`flb-filter-chromatin`) to drop or divert binary log floods at edge collectors, plus an idiomatic Go (`cgo` + `runtime.Pinner`) ring-buffer wrapper over `include/chromatin.h`.
+* **`2027` — `x86_64-v4` (AVX-512) & Two-Step `Polymerase`:** Folding 64-byte `SigmaFactor` micro-steps into single 512-bit `ZMM` registers (`_mm512_sad_epu8`) to saturate multi-channel DDR5 memory buses and streamlining `Polymerase` macro-strides (`128B + 896B`).
+* **Adaptive Tiered Compression (`Zstd` / `LZ4` / `RawPass`):** Reference dispatcher routing structured payloads (`LHC < 65`) to `Zstd`, dense telemetry (`65 ≤ LHC < 80`) to lightweight `LZ4`, and high-entropy/periodic noise to `RawPass` to eliminate the `+12.5%` storage delta on periodic streams while preserving ~30% CPU savings.
 * **`2028` — Edge & SmartNIC Offload:** Compiling the bare-metal `#![no_std]` core directly into **NVIDIA BlueField-3 DPU** firmware to filter binary and periodic noise before data crosses the host PCIe bus.
+
 
 
 ---

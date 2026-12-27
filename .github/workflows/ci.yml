@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+    tags:
+      - "v*"
   pull_request:
 
 permissions:
@@ -57,3 +59,76 @@ jobs:
         run: >-
           cargo check --target aarch64-unknown-linux-gnu
           --manifest-path chromatin-kafka-demux/Cargo.toml
+
+  build-release-artifacts:
+    name: Build Pre-Built C-ABI Archives & Python Wheel
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test-x86_64, miri-ub-check, check-arm64]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            lib_ext: so
+            archive_suffix: linux-x86_64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            lib_ext: dylib
+            archive_suffix: macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build release shared libraries (portable Runtime SIMD dispatch)
+        run: |
+          cargo build --release --target ${{ matrix.target }} --manifest-path chromatin-smart-ingest/Cargo.toml
+          cargo build --release --target ${{ matrix.target }} --manifest-path chromatin-kafka-demux/Cargo.toml
+
+      - name: Package C-ABI release archive
+        run: |
+          mkdir -p release-assets
+          TAG="${GITHUB_REF_NAME}"
+          PKG_DIR="chromatin-core-${TAG}-${{ matrix.archive_suffix }}"
+          mkdir -p "${PKG_DIR}/include" "${PKG_DIR}/lib"
+          cp include/chromatin.h "${PKG_DIR}/include/"
+          cp LICENSE.md README.md "${PKG_DIR}/"
+          cp "chromatin-smart-ingest/target/${{ matrix.target }}/release/libchromatin_smart_ingest.${{ matrix.lib_ext }}" "${PKG_DIR}/lib/"
+          cp "chromatin-kafka-demux/target/${{ matrix.target }}/release/libchromatin_kafka_demux.${{ matrix.lib_ext }}" "${PKG_DIR}/lib/"
+          tar -czf "release-assets/${PKG_DIR}.tar.gz" "${PKG_DIR}"
+
+      - name: Build pure-Python SDK wheel (Linux job)
+        if: matrix.archive_suffix == 'linux-x86_64'
+        run: |
+          python3 -m pip install --upgrade build
+          python3 -m build --wheel --outdir release-assets sdk/chromatin-py
+
+      - name: Upload staging artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ matrix.archive_suffix }}
+          path: release-assets/*
+
+  publish-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-release-artifacts]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all staged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-assets-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create GitHub Release & Attach Binaries
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+

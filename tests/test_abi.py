@@ -3,8 +3,11 @@
 import ctypes
 import json
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
+
 
 
 def _shared_lib_name(base: str) -> str:
@@ -211,6 +214,33 @@ def collect_symbol_checks(
             results.append({"name": label, "passed": False, "detail": f"dlopen error: {e}"})
     return results
 
+def collect_c_header_checks() -> list[dict]:
+    repo_root = Path(__file__).resolve().parent.parent
+    header_path = repo_root / "include" / "chromatin.h"
+    if not header_path.exists():
+        return [{"name": "C header exists", "passed": False, "detail": f"missing: {header_path}"}]
+
+    results = []
+    compilers = [
+        ("C11 header syntax & _Static_assert", ["cc", "gcc", "clang"], ["-std=c11", "-fsyntax-only", "-Wall", "-Wextra", "-Werror"]),
+        ("C++11 header syntax & static_assert", ["c++", "g++", "clang++"], ["-std=c++11", "-fsyntax-only", "-Wall", "-Wextra", "-Werror"]),
+    ]
+    for label, bins, flags in compilers:
+        compiler = next((b for b in bins if shutil.which(b)), None)
+        if compiler is None:
+            results.append({"name": label, "passed": True, "detail": "skipped (compiler not found)"})
+            continue
+        proc = subprocess.run(
+            [compiler, *flags, str(header_path)],
+            capture_output=True,
+            text=True,
+        )
+        ok = proc.returncode == 0
+        detail = f"{compiler} ok" if ok else (proc.stderr.strip() or f"exit={proc.returncode}")
+        results.append({"name": label, "passed": ok, "detail": detail})
+
+    return results
+
 
 # ==============================================================================
 # PYTEST ENTRYPOINTS
@@ -225,6 +255,11 @@ def test_shared_library_symbols():
         assert item["passed"], f"{item['name']} failed ({item['detail']})"
 
 
+def test_c_header_syntax_and_static_asserts():
+    for item in collect_c_header_checks():
+        assert item["passed"], f"{item['name']} failed ({item['detail']})"
+
+
 # ==============================================================================
 # STANDALONE CLI RUNNER
 # ==============================================================================
@@ -233,7 +268,11 @@ def run_abi_gate(
     demux_so_path: str | None = None,
     json_out: str | None = None,
 ) -> int:
-    all_checks = collect_layout_checks() + collect_symbol_checks(ingest_so_path, demux_so_path)
+    all_checks = (
+        collect_layout_checks()
+        + collect_symbol_checks(ingest_so_path, demux_so_path)
+        + collect_c_header_checks()
+    )
     passed = all(c["passed"] for c in all_checks)
     report = {"version": "v5.1.6-VECTOR_FSM", "checks": all_checks, "passed": passed}
 
@@ -248,6 +287,7 @@ def run_abi_gate(
     print("-" * 70)
     print(f"ABI GATE RESULT: {'GREEN (PASSED)' if passed else 'RED (FAILED)'}")
     return 0 if passed else 1
+
 
 
 if __name__ == "__main__":
